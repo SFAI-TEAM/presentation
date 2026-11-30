@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>STRATMAP-leikkikenttä</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: sticky journey rail on top, phase stage on the left, the growing plan on the right (stacks on phones). */
+:root{
+  --bg:#F3F4F8; --surface:#FFFFFF; --surface-2:#EBEDF4; --line:#D8DCE8;
+  --ink:#141A2E; --muted:#5A627A;
+  --space:#0B0F1F; --cosmic:#1C2C6E; --gold:#B8912C; --gold-soft:#F4EBD3;
+  --ok:#1F7A4D; --ok-soft:#DDF1E6; --warn:#9A6200; --warn-soft:#FBEBCB; --bad:#B23A3A; --bad-soft:#F7DEDE;
+  --violet:#6B4FB8; --violet-soft:#ECE6FA;
+  --display:"Montserrat", "Segoe UI", system-ui, sans-serif;
+  --body:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0C1020; --surface:#151B30; --surface-2:#1C2440; --line:#2C3656;
+  --ink:#E8EBF5; --muted:#9AA3BE; --gold:#D9B45A; --gold-soft:#3A3220;
+  --ok:#5CC98F; --ok-soft:#173A29; --warn:#E5B04F; --warn-soft:#3B2F15; --bad:#EE8080; --bad-soft:#3F1E22;
+  --violet:#B39CF0; --violet-soft:#2A2247; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0C1020; --surface:#151B30; --surface-2:#1C2440; --line:#2C3656;
+  --ink:#E8EBF5; --muted:#9AA3BE; --gold:#D9B45A; --gold-soft:#3A3220;
+  --ok:#5CC98F; --ok-soft:#173A29; --warn:#E5B04F; --warn-soft:#3B2F15; --bad:#EE8080; --bad-soft:#3F1E22;
+  --violet:#B39CF0; --violet-soft:#2A2247; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55}
+h1,h2,h3,h4{font-family:var(--display);line-height:1.2;text-wrap:balance;margin:0}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* top band */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--space)}
+.top{background:var(--space);color:#E8EBF5;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;box-shadow:0 2px 0 rgba(0,0,0,.15)}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.top .wrap{display:flex;flex-direction:column;gap:10px;padding-block:12px}
+.brandrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand b{font-family:var(--display);font-weight:800;font-size:18px;letter-spacing:.02em}
+.brand b i{font-style:normal;color:#D9B45A}
+.brand span{color:#A9B1CC;font-size:13px}
+.toptools{display:flex;gap:8px;flex-wrap:wrap}
+.tbtn{background:transparent;border:1px solid #3A4570;color:#DCE1F2;border-radius:999px;padding:4px 12px;font-size:12.5px}
+.tbtn[aria-pressed="true"]{background:#D9B45A;color:#0B0F1F;border-color:#D9B45A}
+.rail{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
+.stop{flex:1 0 auto;min-width:92px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:#151C38;border:1px solid #26305A;border-radius:8px;padding:6px 10px;color:#8D96B5;text-align:left}
+.stop .n{font-family:var(--display);font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.stop .t{font-size:12.5px;white-space:nowrap}
+.stop.done{color:#C9D0E8;border-color:#344077}
+.stop.done .n::after{content:" ✓";color:#7FD3A4}
+.stop.cur{background:#D9B45A;color:#0B0F1F;border-color:#D9B45A}
+.stop[disabled]{cursor:default;opacity:.55}
+.stop.goal{background:transparent;border-style:dashed;border-color:#D9B45A;color:#D9B45A}
+
+/* main */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-block:20px 48px}
+@media (max-width:960px){.main{grid-template-columns:minmax(0,1fr)}}
+.stage{display:flex;flex-direction:column;gap:16px;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;min-width:0}
+.eyebrow{font-family:var(--display);font-weight:700;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.phasehead{display:flex;flex-direction:column;gap:8px}
+.phasehead h2{font-size:clamp(22px,3vw,30px);font-weight:800}
+.bigq{font-size:17px;color:var(--muted);max-width:64ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.sub{font-family:var(--display);font-weight:700;font-size:14px;margin-bottom:8px}
+ul.clean{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.qa{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.qa:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.qa .q{font-weight:600}
+.qa .a{color:var(--muted)}
+.prods{display:flex;flex-wrap:wrap;gap:8px}
+.prod{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13.5px;max-width:100%}
+.prod b{display:block;font-weight:600}
+.prod small{color:var(--muted)}
+.tech{display:none;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--muted)}
+body.showtech .tech{display:inline}
+.value{background:var(--gold-soft);border-radius:var(--r);padding:12px 16px;display:flex;gap:10px;align-items:flex-start}
+.value b{font-family:var(--display)}
+
+/* decisions */
+.decision{border:2px solid var(--cosmic);border-radius:var(--r);padding:16px 18px;background:var(--surface);display:flex;flex-direction:column;gap:12px}
+:root[data-theme="dark"] .decision{border-color:#4F63B8}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .decision{border-color:#4F63B8}}
+.decision h3{font-size:17px}
+.who{font-size:13px;color:var(--muted)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.opt{text-align:left;background:var(--surface-2);border:1.5px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.opt b{font-weight:600}
+.opt span{font-size:13px;color:var(--muted)}
+.opt:hover{border-color:var(--gold)}
+.opt.sel{border-color:var(--gold);background:var(--gold-soft)}
+.opt.rec::after{content:"Suositus";align-self:flex-start;font-size:11px;font-weight:600;background:var(--cosmic);color:#fff;border-radius:999px;padding:1px 8px;margin-top:2px}
+.opt.blocked{opacity:.7}
+.fb{border-radius:8px;padding:10px 12px;font-size:14px}
+.fb.ok{background:var(--ok-soft)} .fb.warn{background:var(--warn-soft)} .fb.bad{background:var(--bad-soft)} .fb.info{background:var(--surface-2)}
+.next{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.btn{background:var(--cosmic);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600}
+:root[data-theme="dark"] .btn{background:#3E52A8}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn{background:#3E52A8}}
+.btn.gold{background:var(--gold);color:#0B0F1F}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+
+/* sorting game */
+.sortrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+.sortrow:first-child{border-top:0;padding-top:0}
+.sortrow p{flex:1 1 260px;min-width:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:3px 10px;font-size:12.5px}
+.chip.sel{background:var(--cosmic);color:#fff;border-color:var(--cosmic)}
+.chip.right{background:var(--ok);color:#fff;border-color:var(--ok)}
+.chip.wrong{background:var(--bad);color:#fff;border-color:var(--bad)}
+.explain{flex-basis:100%;font-size:13px;color:var(--muted)}
+
+/* zipper */
+.zip{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:560px){.zip{grid-template-columns:1fr}}
+.zcard{border-radius:8px;padding:10px 12px;font-size:14px;border:1px solid var(--line)}
+.zcard .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:2px}
+.zs{background:var(--surface-2)} .zs .lbl{color:var(--cosmic)}
+:root[data-theme="dark"] .zs .lbl{color:#9FB0F0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .zs .lbl{color:#9FB0F0}}
+.zo{background:var(--warn-soft)} .zo .lbl{color:var(--warn)}
+.zr{grid-column:1/-1;background:var(--ok-soft);border-color:transparent}
+.zr .lbl{color:var(--ok)}
+
+.grade{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;border:1px solid var(--line);white-space:nowrap}
+.grade::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.g-v{color:var(--ok)} .g-p{color:var(--cosmic)} .g-u{color:var(--warn)} .g-a{color:var(--violet)}
+:root[data-theme="dark"] .g-p{color:#9FB0F0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .g-p{color:#9FB0F0}}
+.claims{display:flex;flex-direction:column;gap:8px}
+.claim{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;font-size:14px}
+.claim p{flex:1 1 260px;min-width:0}
+
+/* tables */
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:520px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--display);font-size:12.5px;color:var(--muted);font-weight:700}
+
+/* stress test */
+.finding{display:flex;gap:10px;align-items:flex-start;border-left:3px solid var(--bad);background:var(--surface-2);padding:10px 12px;border-radius:0 8px 8px 0;font-size:14px}
+.finding.opp{border-left-color:var(--ok)}
+.finding .k{font-weight:700;white-space:nowrap}
+
+/* causal chain */
+.chain{display:flex;flex-direction:column;gap:8px}
+.lvl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:start}
+@media (max-width:560px){.lvl{grid-template-columns:1fr}}
+.lvl .lab{font-family:var(--display);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding-top:8px}
+.nodes{display:flex;flex-wrap:wrap;gap:8px}
+.node{border:1.5px solid var(--line);background:var(--surface-2);border-radius:8px;padding:7px 10px;font-size:13.5px;text-align:left;max-width:100%}
+.node.hl{border-color:var(--gold);background:var(--gold-soft)}
+.node.dim{opacity:.45}
+.arrow{color:var(--muted);font-size:12px;padding-left:120px}
+@media (max-width:560px){.arrow{padding-left:0}}
+
+/* locks */
+.locks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:640px){.locks{grid-template-columns:1fr}}
+.lock{border:1.5px dashed var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface-2)}
+.lock.open{border-style:solid;border-color:var(--ok);background:var(--ok-soft)}
+.lock .ic{font-size:20px}
+.lock b{font-family:var(--display)}
+.lock span{font-size:13px;color:var(--muted)}
+
+/* horizon */
+.hz{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.hzhead{background:var(--space);color:#E8EBF5;padding:12px 18px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.hzhead b{font-family:var(--display);letter-spacing:.06em}
+.hzhead b i{font-style:normal;color:#D9B45A}
+.months{display:flex;gap:4px;flex-wrap:wrap}
+.mo{font-size:12px;border-radius:6px;padding:3px 8px;background:#1A2244;color:#8D96B5;border:0}
+.mo.cur{background:#D9B45A;color:#0B0F1F}
+.mo.past{color:#C9D0E8}
+.hzbody{padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.headline{font-family:var(--display);font-size:18px;font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tile .tl{font-size:12.5px;color:var(--muted)}
+.tile .tv{font-family:var(--display);font-weight:700;font-size:20px}
+.pill{align-self:flex-start;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 9px}
+.p-ok{background:var(--ok-soft);color:var(--ok)} .p-warn{background:var(--warn-soft);color:var(--warn)} .p-bad{background:var(--bad-soft);color:var(--bad)} .p-unk{background:var(--surface-2);color:var(--muted)}
+.hzgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+@media (max-width:720px){.hzgrid{grid-template-columns:1fr}}
+.box{border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
+.box h4{font-size:13.5px;margin-bottom:8px}
+.chart svg{width:100%;height:auto;display:block}
+.log{display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.log div{display:flex;gap:8px;min-width:0}
+.log div span:last-child{min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.log .tag{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;background:var(--surface-2);color:var(--muted);white-space:nowrap;height:fit-content}
+.live{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.live .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(31,122,77,.5)}70%{box-shadow:0 0 0 8px rgba(31,122,77,0)}100%{box-shadow:0 0 0 0 rgba(31,122,77,0)}}
+.stream{display:flex;flex-direction:column;gap:8px}
+.srow{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;font-size:13.5px;border-left:3px solid var(--line);padding-left:10px}
+.srow.re{border-left-color:var(--violet)}
+.srow.prop{border-left-color:var(--gold)}
+.srow p{color:var(--muted);overflow-wrap:anywhere}
+.srow b{font-weight:600}
+.sd{font-weight:700;color:var(--ink)}
+.stag{font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;background:var(--surface-2);color:var(--muted)}
+.srow.re .stag{background:var(--violet-soft);color:var(--violet)}
+.srow.prop .stag{background:var(--gold-soft);color:var(--gold)}
+.stream.anim .srow{animation:rowin .45s ease both;animation-delay:calc(var(--i) * .6s)}
+@keyframes rowin{from{opacity:.15;transform:translateY(6px)}to{opacity:1;transform:none}}
+.rerun{border:1px dashed var(--violet);background:var(--violet-soft);border-radius:8px;padding:10px 12px;font-size:13.5px;display:flex;flex-direction:column;gap:4px}
+.rerun b{color:var(--violet)}
+.trace{font-size:13px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px;margin-top:4px}
+.trace b{color:var(--ink);font-weight:600}
+.fresh{display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+
+/* side plan */
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:961px){.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 130px);align-self:start;max-height:calc(100vh - 150px);overflow:auto}}
+.side h3{font-size:15px}
+.counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.cnt{display:flex;justify-content:space-between;align-items:center;background:var(--surface-2);border-radius:6px;padding:5px 9px;font-size:13px}
+.cnt b{font-family:var(--display);font-variant-numeric:tabular-nums}
+.cnt.bump{animation:bump .6s ease}
+@keyframes bump{0%{background:var(--gold-soft)}100%{background:var(--surface-2)}}
+.feed{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.feed div{border-left:2px solid var(--gold);padding-left:8px}
+.feed small{display:block;color:var(--muted);font-size:11.5px}
+.hist{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.hist div{display:flex;flex-direction:column}
+.hist small{color:var(--muted)}
+.note{font-size:12px;color:var(--muted)}
+
+/* intro */
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+.preview .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.preview .hzgrid{grid-template-columns:minmax(0,1fr)}
+@media (max-width:860px){.hero{grid-template-columns:1fr}}
+.hero h1{font-size:clamp(26px,4vw,40px);font-weight:800}
+.hero h1 i{font-style:normal;color:var(--gold)}
+.promise{display:flex;flex-direction:column;gap:10px}
+.promise div{display:flex;gap:10px;align-items:flex-start}
+.promise .num{font-family:var(--display);font-weight:800;color:var(--gold);min-width:22px}
+.company{display:flex;flex-wrap:wrap;gap:6px}
+.company span{background:var(--surface-2);border-radius:6px;padding:3px 9px;font-size:13px}
+.preview{position:relative}
+.preview .hz{transform:scale(.98);pointer-events:none}
+.preview::after{content:"Esikatselu: tähän päädyt";position:absolute;top:-10px;right:12px;background:var(--gold);color:#0B0F1F;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px}
+.journeymap{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.jm{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface-2);font-size:13px;display:flex;flex-direction:column;gap:2px}
+.jm b{font-family:var(--display);font-size:13px}
+.jm small{color:var(--muted)}
+.fict{font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:8px 12px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brandrow">
+      <div class="brand"><b>SF<i>Ai</i> STRATMAP · leikkikenttä</b><span>Kokeile koko prosessi itse – esimerkkiyritys on keksitty</span></div>
+      <div class="toptools">
+        <button class="tbtn" id="techbtn" data-act="tech" aria-pressed="false">Näytä tekniset nimet</button>
+        <button class="tbtn" data-act="restart">Aloita alusta</button>
+      </div>
+    </div>
+    <nav class="rail" id="rail" aria-label="Vaiheet"></nav>
+  </div>
+</header>
+
+<main class="wrap main">
+  <section class="stage" id="stage" aria-live="polite"></section>
+  <aside class="side" id="side"></aside>
+</main>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------- content ---------- */
+const PHASES = [
+  {n:"Vaihe 0", t:"Pelisäännöt"},
+  {n:"Vaihe 1", t:"Ensikatsaus"},
+  {n:"Vaihe 2", t:"Syvä ymmärrys"},
+  {n:"Vaihe 3", t:"Vaihtoehdot"},
+  {n:"Vaihe 4", t:"Suunnitelma"},
+  {n:"Vaihe 5", t:"Toteutus + HORIZON"},
+  {n:"Vaihe 6", t:"Siirtymä"}
+];
+const PLANTYPES = [
+  ["goal","Tavoitteet"],["cond","Ehdot"],["act","Toimenpiteet"],["asm","Oletukset"],
+  ["risk","Riskit ja mahdollisuudet"],["meas","Mittarit"],["alt","Varasuunnitelmat"],["rule","Valtuudet ja rajat"]
+];
+const MONTHS = ["Tammikuu","Helmikuu","Maaliskuu","Huhtikuu","Toukokuu","Kesäkuu"];
+
+const STRAT = {
+  A:{name:"A · Oma myyntiyhtiö Tukholmaan", short:"oma myyntiyhtiö", time:"12–18 kk", inv:"850 k€", risk:"Korkea: rekrytointi ja kustannukset ennen myyntiä", ctrl:"Täysi", fit:"Mahtuu juuri ja juuri rahoitusrajaan"},
+  B:{name:"B · Ruotsalainen jälleenmyyjäkumppani", short:"jälleenmyyjäkumppani", time:"6 kk", inv:"350 k€", risk:"Keskitaso: riippuvuus yhdestä kumppanista", ctrl:"Osittainen", fit:"Mahtuu rajaan väljästi"},
+  C:{name:"C · Ruotsalaisen asennusyrityksen osto", short:"yritysosto", time:"9 kk", inv:"1,4 M€", risk:"Korkea: integraatio ja kauppahinta", ctrl:"Täysi", fit:"Ylittää 900 k€ rahoitusrajan"}
+};
+const STRESS = {
+  A:[
+    {opp:false,k:"Murtumiskohta 1",t:"Ruotsinkielisen myyjän rekrytointi kestää 4–6 kk. Ensimmäiset tarjoukset siirtyvät syksyyn.",r:"Aikataulua korjataan ja rekrytointi aloitetaan heti, kun toteutuslupa annetaan."},
+    {opp:false,k:"Murtumiskohta 2",t:"Jos ainoa myyjä lähtee, Ruotsin asiakassuhteet lähtevät hänen mukanaan.",r:"Laaditaan valmis varasuunnitelma: siirrytään jälleenmyyjäkumppaniin (kolme kumppania esikarsittu)."},
+    {opp:true,k:"Mahdollisuus",t:"Valaistusmessut Göteborgissa toukokuussa osuvat juuri ennen kuntien syksyn hankintakierrosta.",r:"Messut lisätään toimenpiteisiin."}
+  ],
+  B:[
+    {opp:false,k:"Murtumiskohta 1",t:"Kumppani myy myös kilpailijan valaisimia. Hintasodassa se voi suosia kilpailijaa.",r:"Sopimukseen yksinoikeus julkisiin hankintoihin ja seurantamittari kumppanin tarjousmäärälle."},
+    {opp:false,k:"Murtumiskohta 2",t:"Kumppanin julkisen sektorin myynti on yhden henkilön varassa. Jos hän lähtee, myynti pysähtyy.",r:"Laaditaan valmis varasuunnitelma: oma ruotsinkielinen myyjä (rekrytointipaketti valmiina)."},
+    {opp:true,k:"Mahdollisuus",t:"Valaistusmessut Göteborgissa toukokuussa osuvat juuri ennen kuntien syksyn hankintakierrosta.",r:"Messut lisätään toimenpiteisiin."}
+  ]
+};
+const ALT1 = {
+  A:{name:"Varasuunnitelma 1: siirtyminen kumppanimalliin", trig:"Oma myyjä irtisanoutuu tai tarjouksia alle 2/kk kahtena kuukautena peräkkäin", act:"Sopimus esikarsitun jälleenmyyjän kanssa 6 viikossa, 60 k€", who:"Toimitusjohtaja (alle 300 k€)", event:"Ruotsin myyjä on ilmoittanut harkitsevansa toista työpaikkaa, ja tarjouksia tehtiin vain 2."},
+  B:{name:"Varasuunnitelma 1: oma ruotsinkielinen myyjä", trig:"Kumppanin tarjouksia alle 2/kk kahtena kuukautena peräkkäin", act:"Rekrytoidaan oma myyjä valmiilla paketilla, 90 k€/vuosi", who:"Toimitusjohtaja (alle 300 k€)", event:"Kumppanin julkisen sektorin myyjä on sairauslomalla, ja tarjouksia tehtiin vain 2."}
+};
+
+/* ---------- state ---------- */
+const fresh = () => ({
+  step:"intro", reached:-1, tech:false,
+  p0:{auth:null, ready:null},
+  p1:{ans:{}, checked:false, gate:null},
+  p2:{open:[], gate:null},
+  p3:{strat:null, stressed:0, exec:null},
+  p4:{focus:null, locks:0},
+  p5:{month:0, d:{}},
+  p6:{choice:null},
+  plan:[], hist:[], lastBump:null
+});
+let S = fresh();
+
+function addPlan(key,type,text){
+  if (S.plan.some(x=>x.key===key)) return;
+  S.plan.push({key,type,text,phase:curPhaseLabel()});
+  S.lastBump = type;
+}
+function removePlan(key){ S.plan = S.plan.filter(x=>x.key!==key); }
+function logDecision(key,text,who){
+  S.hist = S.hist.filter(h=>h.key!==key);
+  S.hist.push({key,text,who,phase:curPhaseLabel()});
+}
+function curPhaseLabel(){
+  if (typeof S.step==="number") return PHASES[S.step].n;
+  return S.step==="end" ? "Yhteenveto" : "Alku";
+}
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const tech = t => `<span class="tech"> · ${esc(t)}</span>`;
+function prod(name, desc, code){ return `<div class="prod"><b>${esc(name)}${code?tech(code):""}</b><small>${esc(desc)}</small></div>`; }
+function opt(act, val, title, desc, sel, extra=""){
+  return `<button class="opt ${sel?"sel":""} ${extra}" data-act="${act}" data-v="${val}"><b>${esc(title)}</b><span>${esc(desc)}</span></button>`;
+}
+function phaseHead(i, q){
+  return `<div class="panel phasehead"><span class="eyebrow">${PHASES[i].n} · ${PHASES[i].t}</span><h2>${q.h}</h2><p class="bigq">${q.p}</p></div>`;
+}
+function qaBlock(items){
+  return items.map(([q,a])=>`<div class="qa"><p class="q">${esc(q)}</p><p class="a">Lumora: ”${esc(a)}”</p></div>`).join("");
+}
+function threeCol(asked, bg, prods){
+  return `<div class="cols">
+    <div class="panel"><div class="sub">Mitä teiltä kysytään</div>${qaBlock(asked)}</div>
+    <div class="panel"><div class="sub">Mitä STRATMAP tekee taustalla</div><ul class="clean">${bg.map(b=>`<li>${b}</li>`).join("")}</ul></div>
+  </div>
+  <div class="panel"><div class="sub">Mitä tästä vaiheesta syntyy</div><div class="prods">${prods}</div></div>`;
+}
+function value(t){ return `<div class="value"><span aria-hidden="true">★</span><p><b>Mitä tämä antaa teille:</b> ${t}</p></div>`; }
+function nextBtn(enabled, label){
+  return `<div class="next"><button class="btn gold" data-act="next" ${enabled?"":"disabled"}>${label||"Seuraava vaihe →"}</button></div>`;
+}
+
+/* ---------- rail ---------- */
+function renderRail(){
+  const r = $("#rail");
+  let h = `<button class="stop ${S.step==="intro"?"cur":"done"}" data-act="go" data-v="intro"><span class="n">Alku</span><span class="t">Mihin tämä johtaa?</span></button>`;
+  PHASES.forEach((p,i)=>{
+    const cls = S.step===i ? "cur" : (i<=S.reached && (S.step==="end" || i<S.step || S.step==="intro") ? "done" : "");
+    const dis = i>Math.max(S.reached,-1) && S.step!==i;
+    h += `<button class="stop ${cls}" data-act="go" data-v="${i}" ${dis?"disabled":""}><span class="n">${p.n}</span><span class="t">${p.t}</span></button>`;
+  });
+  h += `<button class="stop goal ${S.step==="end"?"cur":""}" data-act="go" data-v="end" ${S.reached<6||!S.p6.choice?"disabled":""}><span class="n">Tulos</span><span class="t">Mitä sain?</span></button>`;
+  r.innerHTML = h;
+  const cur = r.querySelector(".cur"); if (cur && cur.scrollIntoView) { try{ cur.scrollIntoView({block:"nearest",inline:"center"}); }catch(e){} }
+}
+
+/* ---------- side panel ---------- */
+function renderSide(){
+  const c = {}; PLANTYPES.forEach(([k])=>c[k]=0); S.plan.forEach(x=>c[x.type]++);
+  const total = S.plan.length;
+  const feed = S.plan.slice(-5).reverse().map(x=>`<div>${esc(x.text)}<small>${esc(PLANTYPES.find(t=>t[0]===x.type)[1])} · ${esc(x.phase)}</small></div>`).join("") || `<p class="note">Tyhjä vielä. Jokainen vaihe lisää suunnitelmaan palasia, jotka liittyvät toisiinsa.</p>`;
+  const hist = S.hist.slice().reverse().map(h=>`<div><span>${esc(h.text)}</span><small>${esc(h.who)} · ${esc(h.phase)}</small></div>`).join("") || `<p class="note">Päätöksiä ei ole vielä tehty.</p>`;
+  $("#side").innerHTML = `
+    <div class="panel">
+      <h3>Suunnitelma kasvaa</h3>
+      <p class="note" style="margin:4px 0 10px">Suunnitelma ei ole dokumentti vaan yhteen kytkettyä tietoa. Raportit ja näkymät tehdään siitä. Palasia nyt: <b class="tnum">${total}</b></p>
+      <div class="counts">${PLANTYPES.map(([k,l])=>`<div class="cnt ${S.lastBump===k?"bump":""}"><span>${l}</span><b>${c[k]}</b></div>`).join("")}</div>
+    </div>
+    <div class="panel"><h3 style="margin-bottom:8px">Viimeksi lisätty</h3><div class="feed">${feed}</div></div>
+    <div class="panel"><h3 style="margin-bottom:8px">Päätöshistoria</h3><div class="hist">${hist}</div>
+      <p class="note" style="margin-top:10px">Jokainen päätös tallentuu: mitä päätettiin, kuka päätti ja missä vaiheessa.</p></div>`;
+  S.lastBump = null;
+}
+
+/* ---------- HORIZON model ---------- */
+const PLAN_ORDERS = [40,110,200,300,420,560];
+function hzData(){
+  const d = S.p5.d, strat = S.p3.strat||"B";
+  const price = d.m2==="flex" ? 1 : 0;
+  // actual order book in k€
+  const act = [35,100,175+price*5,230+price*10];
+  const m4 = d.m4, m5 = d.m5;
+  if (m4==="activate"){ act.push(300+price*15, 430+price*20); }
+  else { act.push(260+price*12); act.push(m5==="activate" ? 370+price*15 : 320+price*12); }
+  const offers = [3,4,4,2, m4==="activate"?3:1, (m4==="activate"||m5==="activate")?4:2];
+  const deliv = [97,96,95,96,94,95];
+  const cash = [780,720,660,610,560,520];
+  return {act,offers,deliv,cash,strat};
+}
+function chartSVG(upto){
+  const {act} = hzData();
+  const W=420,H=170,L=40,R=12,T=14,B=26, max=600;
+  const x = i => L + i*(W-L-R)/5, y = v => T + (H-T-B)*(1-v/max);
+  let g = "";
+  [0,200,400,600].forEach(v=>{ g += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`; });
+  MONTHS.forEach((m,i)=>{ g += `<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="10" fill="var(--muted)">${m.slice(0,3)}</text>`; });
+  const planPts = PLAN_ORDERS.map((v,i)=>`${x(i)},${y(v)}`).join(" ");
+  const actPts = act.slice(0,upto+1).map((v,i)=>`${x(i)},${y(v)}`).join(" ");
+  const area = `${x(0)},${y(0)} ${actPts} ${x(upto)},${y(0)}`;
+  const last = act[upto];
+  const fc = forecastAt(upto);
+  const fcLine = upto<5 ? `<line x1="${x(upto)}" y1="${y(last)}" x2="${x(5)}" y2="${y(fc)}" stroke="var(--violet)" stroke-width="2" stroke-dasharray="2 4"/><circle cx="${x(5)}" cy="${y(fc)}" r="3.5" fill="var(--violet)"/><text x="${x(5)}" y="${y(fc)-9}" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--violet)">ennuste ${fc}</text>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ruotsin tilauskanta suunnitelmaan verrattuna, toteuma ja ennuste">
+    ${g}
+    <polyline points="${planPts}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>
+    <polygon points="${area}" fill="var(--gold)" opacity=".15"/>
+    ${fcLine}
+    <polyline points="${actPts}" fill="none" stroke="var(--gold)" stroke-width="2.5"/>
+    <circle cx="${x(upto)}" cy="${y(last)}" r="4.5" fill="var(--gold)"/>
+    <text x="${upto<5?x(upto):Math.min(x(upto)+8,W-60)}" y="${upto<5?y(last)+18:y(last)-8}" text-anchor="${upto<5?"middle":"start"}" font-size="11" font-weight="700" fill="var(--ink)">${last} k€</text>
+  </svg>`;
+}
+/* forecast for end of June, as HORIZON would have re-computed it at month m */
+function forecastAt(m){
+  const d=S.p5.d, act=hzData().act, flex=d.m2==="flex"?20:0;
+  if (m===0) return 560;
+  if (m<=2) return 520+flex;
+  if (m===3) return d.m4==="activate" ? act[5] : 410+flex;
+  return act[5];
+}
+/* the day-by-day stream: what HORIZON noticed and how it re-ran the plan */
+function feed(m){
+  const d=S.p5.d, strat=S.p3.strat||"B", flex=d.m2==="flex"?20:0;
+  const F = [
+    [ {d:"4.1.",tag:"Toteuma",t:strat==="A"?"Ruotsin myyjän työsopimus allekirjoitettu":"Kumppanisopimus allekirjoitettu",o:"Toimenpide valmis. Suunnitelma laskettiin uudelleen: ennuste ennallaan.",re:1},
+      {d:"12.1.",tag:"Signaali",t:"Tukholman kaupunki julkaisi koulujen valaistushankinnan (1,2 M€)",o:"Liittyy tavoitteeseen ”15 toimittajasopimusta”. JAMES valmisteli tarjousluonnoksen."},
+      {d:"23.1.",tag:"Toteuma",t:"3 tarjousta lähetetty myyntijohtajan hyväksynnällä",o:"Toimintamittari kunnossa. Vaikutus näkyy vasta, kun kilpailut ratkeavat."} ],
+    [ {d:"6.2.",tag:"Signaali",t:"Kilpailija Nordljus julkaisi uuden hinnaston: −6 %",o:"Oletus ”ostajat maksavat 5 % enemmän” heikkeni. Suunnitelma laskettiin uudelleen: kesäkuun tilauskantaennuste 560 → 520 k€.",re:1},
+      {d:"7.2.",tag:"Ehdotus",t:"HORIZON esittää päätöstä hinnoittelusta",o:"Päätösehdotus toimitusjohtajalle. HORIZON ei muuta hintoja itse.",prop:1},
+      {d:"15.2.",tag:"Toteuma",t:"Rahtikumppani lisäsi toisen viikkolähdön",o:"Ehto ”toimitusvarmuus ≥ 95 %” vahvistui. Riski ”viikkorahti” pieneni.",re:1} ],
+    [ {d:"5.3.",tag:"Tieto puuttuu",t:"Kumppanin raportti ei saapunut",o:"Luottamus tilauskantaan laski. HORIZON ei arvaa lukua eikä tulkitse puutetta epäonnistumiseksi."},
+      {d:"18.3.",tag:"Signaali",t:"Göteborgin valaistusmessujen ostajailmoittautumiset +30 %",o:"Mahdollisuus vahvistui. Messujen tuottoennuste nousi, suunnitelma laskettiin uudelleen.",re:1} ],
+    [ {d:"2.4.",tag:"Signaali",t:strat==="A"?"Ruotsin myyjä harkitsee toista työpaikkaa":"Kumppanin julkisen sektorin myyjä jäi sairauslomalle",o:"Ehto ”4 tarjousta kuukaudessa” on uhattuna."},
+      {d:"9.4.",tag:"Uudelleenlaskenta",t:"Suunnitelma laskettiin uudelleen ilman toimenpiteitä",o:`Kesäkuun tilauskanta jäisi ${410+flex} k€:oon (−${Math.round((1-(410+flex)/560)*100)} %). Tilanne on muuttunut olennaisesti.`,re:1},
+      {d:"10.4.",tag:"Ehdotus",t:"HORIZON esittää varasuunnitelma 1:n käyttöönottoa",o:"Varasuunnitelman tuoreus tarkistettu. Päätös tarvitaan 15.6. mennessä.",prop:1} ],
+    d.m4==="activate"
+    ? [ {d:"3.5.",tag:"Päätös",t:"Varasuunnitelma 1 otettiin käyttöön",o:`Päätös laski suunnitelman uudelleen: +1 toimenpide, kustannus ${strat==="A"?"+60 k€":"+90 k€/v"}, kassaennuste joulukuulle 470 k€ (raja 400 k€ pitää).`,re:1},
+        {d:"20.5.",tag:"Toteuma",t:"Messuilla 22 ostajatapaamista",o:"Toimintamittari vahva, mutta voitettuja kilpailuja vasta 1/6. Vaikutus ei vielä näy.",re:1} ]
+    : [ {d:"2.5.",tag:"Toteuma",t:"Huhtikuussa tehtiin vain 2 tarjousta",o:"Laukaisuehto on yhden kuukauden päässä täyttymisestä.",re:1},
+        {d:"31.5.",tag:"Signaali",t:"Toukokuussa tehtiin 1 tarjous: laukaisuehto täyttyi",o:"Suunnitelma laskettiin uudelleen: kuukauden viive maksaa noin 2 kuukautta myyntiaikaa.",re:1},
+        {d:"31.5.",tag:"Ehdotus",t:"HORIZON esittää varasuunnitelman käyttöönottoa uudelleen",o:"Ehto täyttyi, mutta täyttynyt ehto ei ole lupa. Päätös on teidän.",prop:1} ],
+    [ {d:"10.6.",tag:"Uudelleenlaskenta",t:"Koko vuoden ennuste päivitetty",o:"Kaikki tähän mennessä tehdyt päätökset on otettu mukaan seuraavaan päivitysehdotukseen.",re:1},
+      {d:"28.6.",tag:"Katsaus",t:"Puolivuotiskatsaus jäädytetty päätöshetken versioksi",o:"Hallitus vahvistaa sen erikseen. HORIZON ei hyväksy omaa arviotaan."} ]
+  ];
+  return F[m];
+}
+const RERUN = {
+  "m2:watch":["Hinnat ennallaan","Kesäkuun tilauskantaennuste 520 k€","Seurantaan lisätty: voitettujen kilpailujen osuus"],
+  "m2:flex":["Hintajousto 4 % lisätty valtuuksiin","Kate-ennuste 33 → 32 % (tavoite 32 % pitää)","Kesäkuun tilauskantaennuste 520 → 540 k€"],
+  "m3:ack":["Luottamus palautuu, kun raportti saapuu","Ennuste ennallaan, merkitty arvioksi"],
+  "m4:activate":["Uusi toimenpide: "+"varasuunnitelma 1","Kustannus mahtuu toimitusjohtajan valtuuksiin","Kesäkuun tilauskantaennuste nousee","Kassaennuste joulukuu 470 k€ (raja 400 k€ pitää)"],
+  "m4:wait":["Ei muutoksia toimenpiteisiin","Laukaisuehdon seuranta tihennetty päivittäiseksi","Ennuste: kesäkuun tilauskanta jää selvästi suunnitelmasta"],
+  "m5:activate":["Uusi toimenpide: varasuunnitelma 1","Aikataulu siirtyi noin 2 kk myöhemmäksi","Vuoden 2028 tavoitteen ennuste laski"],
+  "m5:no":["Riski kirjattu tietoisesti hyväksytyksi","Vuoden 2028 tavoitteen ennuste laski selvästi"],
+  "m6:endorse":["Vahvistettu katsaus on uusi vertailukohta","Seuraava päivitysehdotus rakentuu sen päälle"]
+};
+function rerunBox(key){
+  const r = RERUN[key]; if(!r) return "";
+  return `<div class="rerun"><b>⟳ Päätös laski suunnitelman uudelleen</b><ul class="clean">${r.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`;
+}
+function rerunCount(m){
+  let n=0; for(let i=0;i<=m;i++) n+=feed(i).filter(f=>f.re).length;
+  const at={m2:1,m3:2,m4:3,m5:4,m6:5};
+  return n + Object.keys(S.p5.d).filter(k=>at[k]<=m && RERUN[k+":"+S.p5.d[k]]).length;
+}
+function statusPill(ratio){
+  if (ratio>=0.95) return `<span class="pill p-ok">Etenee suunnitellusti</span>`;
+  if (ratio>=0.8) return `<span class="pill p-warn">Uhattuna</span>`;
+  return `<span class="pill p-bad">Jäljessä</span>`;
+}
+function horizonView(m, preview){
+  const D = hzData(), strat = D.strat;
+  const ratio = D.act[m]/PLAN_ORDERS[m];
+  const missing = m===2;
+  const headlines = [
+    "Toteutus on käynnistynyt. Kaikki olennainen etenee, ei päätettävää.",
+    "Kilpailija laski hintoja. Se koskee yhtä suunnitelman oletusta. Päätös tarvitaan.",
+    "Kumppanin kuukausiraportti puuttuu. Tilauskanta on arvio, luottamus matala.",
+    "Varasuunnitelma 1:n laukaisuehto lähestyy. Päätös tarvitaan viimeistään 15.6.",
+    S.p5.d.m4==="activate" ? "Varasuunnitelma käynnissä. Tehty työ ja saatu tulos eroavat toisistaan." : "Laukaisuehto täyttyi. HORIZON ei käynnistä varasuunnitelmaa itse – päätös on teidän.",
+    "Puolivuotiskatsaus: missä olemme matkalla tavoitetilaan?"
+  ];
+  const months = MONTHS.map((x,i)=>`<span class="mo ${i===m?"cur":(i<m?"past":"")}">${x.slice(0,3)}</span>`).join("");
+  const offersPill = D.offers[m]>=4?`<span class="pill p-ok">Tavoite 4/kk</span>`:D.offers[m]>=3?`<span class="pill p-warn">Tavoite 4/kk</span>`:`<span class="pill p-bad">Alle laukaisurajan</span>`;
+  return `<div class="hz">
+    <div class="hzhead"><b>HORI<i>ZON</i> · Lumora Oy · Ruotsi</b><div class="months">${months}</div></div>
+    <div class="hzbody">
+      <div><span class="live"><span class="dot" aria-hidden="true"></span>Elävä suunnitelma · tilanne ${feedNow(m)}.2027 klo 06.12 · laskettu uudelleen ${rerunCount(m)} kertaa tänä vuonna</span><span class="eyebrow">Mitä minun pitää tietää nyt</span><p class="headline">${headlines[m]}</p></div>
+      <div class="box"><h4>Päivä päivältä: mitä HORIZON huomasi ja miten suunnitelma eli</h4><div class="stream ${S.p5.anim&&!preview?"anim":""}">${feed(m).map((f,i)=>`<div class="srow ${f.re?"re":""} ${f.prop?"prop":""}" style="--i:${i}"><span class="sd tnum">${f.d}</span><div><span class="stag">${esc(f.tag)}</span> <b>${esc(f.t)}</b><p>${f.re?"⟳ ":""}${esc(f.o)}</p></div></div>`).join("")}</div>
+      ${preview?"":`<p class="note" style="margin-top:8px">HORIZON laskee ennusteen ja seuraavan päivitysehdotuksen uudelleen aina, kun jokin suunnitelmaan vaikuttava muuttuu. Hyväksyttyyn suunnitelmaan muutos tulee, kun valtuutettu henkilö päättää.</p>`}</div>
+      <div class="tiles">
+        <div class="tile"><span class="tl">Ruotsin tilauskanta</span><span class="tv tnum">${D.act[m]} k€</span>${missing?`<span class="pill p-unk">Arvio · tieto puuttuu</span>`:statusPill(ratio)}<span class="note tnum">Suunnitelma ${PLAN_ORDERS[m]} k€</span></div>
+        <div class="tile"><span class="tl">Tarjouksia tässä kuussa</span><span class="tv tnum">${missing?"?":D.offers[m]}</span>${missing?`<span class="pill p-unk">Ei tietoa</span>`:offersPill}<span class="note">Toimintamittari: teimmekö?</span></div>
+        <div class="tile"><span class="tl">Toimitusvarmuus</span><span class="tv tnum">${D.deliv[m]} %</span>${D.deliv[m]>=95?`<span class="pill p-ok">Ehto täyttyy (≥ 95 %)</span>`:`<span class="pill p-warn">Ehto heikkenee</span>`}<span class="note">Kriittinen ehto</span></div>
+        <div class="tile"><span class="tl">Kassa</span><span class="tv tnum">${D.cash[m]} k€</span><span class="pill p-ok">Raja 400 k€ pitää</span><span class="note">Hallituksen punainen viiva</span></div>
+      </div>
+      <div class="hzgrid">
+        <div class="box chart"><h4>Tilauskanta: suunnitelma (harmaa), toteuma (kulta) ja HORIZONin ennuste (violetti)</h4>${chartSVG(m)}</div>
+        <div class="box"><h4>JAMES tässä kuussa</h4><div class="log">${jamesLog(m,strat)}</div></div>
+      </div>
+      ${preview?"":`<div class="trace"><b>Mistä tämä tulee?</b> ${traceText(m)}</div>`}
+    </div></div>`;
+}
+function feedNow(m){ const f=feed(m); return f[f.length-1].d.replace(/\.$/,""); }
+function jamesLog(m,strat){
+  const L = [
+    [["Valmisteli","6 ruotsinkielistä tarjousluonnosta"],["Odotti lupaa","3 lähetettiin myyntijohtajan hyväksynnän jälkeen"],["Seurasi","Ruotsin hankintailmoituksia: 14 uutta"]],
+    [["Valmisteli","Hintavertailun 9 viimeisestä kilpailusta"],["Seurasi","Kilpailijan hinnasto muuttui"],["Raja","Ei muuttanut hintoja itse: ei valtuutta"]],
+    [["Muistutti","Kumppania kuukausiraportista"],["Merkitsi","Tilauskannan luvun arvioksi"],["Valmisteli","4 tarjousluonnosta"]],
+    [["Valmisteli","Varasuunnitelman päivitetyn kustannusarvion"],["Tarkisti","Rekrytointipaketin palkkatiedot (8 kk vanhat)"],["Odotti lupaa","Ei käynnistä mitään ilman päätöstä"]],
+    (S.p5.d.m4==="activate"||S.p5.d.m5==="activate")
+      ? [["Käynnisti",`Hyväksytyn toimenpiteen: ${strat==="A"?"kumppanisopimuksen luonnos":"rekrytointi-ilmoitus"}`],["Valmisteli","5 tarjousluonnosta"],["Raportoi","Toteumat HORIZONiin"]]
+      : [["Valmisteli","3 tarjousluonnosta"],["Odotti lupaa","Varasuunnitelma valmiina, ei käynnistetty"],["Raportoi","Toteumat HORIZONiin"]],
+    [["Kokosi","Puolivuotiskatsauksen aineiston"],["Valmisteli","Messuseurannan 22 liidiä"],["Raportoi","Toteumat HORIZONiin"]]
+  ][m];
+  return L.map(([t,x])=>`<div><span class="tag">${t}</span><span>${x}</span></div>`).join("");
+}
+function traceText(m){
+  const t = [
+    "Tilauskanta tulee kumppanin ja Lumoran tilausjärjestelmästä. Vertailukohta on hyväksytty suunnitelma, ei uusi tavoite.",
+    "Signaali: kilpailijan uusi hinnasto (1 lähde, epävarma) → koskee oletusta ”ostajat maksavat 5 % enemmän” → vaikuttaa tavoitteeseen 15 hyväksytystä hankintaorganisaatiosta → merkittävyys keskitaso.",
+    "Puuttuva tieto laskee luottamusta. Se ei ole huono tulos eikä hyvä tulos. HORIZON ei arvaa lukua.",
+    "Laukaisuehto: tarjouksia alle 2/kk kahtena kuukautena. Huhtikuu: 2. Jos toukokuu jää alle 2, ehto täyttyy. Varasuunnitelma on valmisteltu vaiheessa 4.",
+    "Toimintamittari (tarjouksia tehty) ja vaikutusmittari (tilauskanta) erotellaan. Työn tekeminen ei todista, että tavoite liikkuu.",
+    "Katsaus jäädytetään päätöshetken versioksi. Johto vahvistaa sen erikseen. HORIZON ei hyväksy omaa arviotaan."
+  ];
+  return t[m];
+}
+
+/* ---------- screens ---------- */
+function intro(){
+  return `
+  <div class="panel">
+    <div class="hero">
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <span class="eyebrow">Kokeile itse · noin 20 minuuttia</span>
+        <h1>Näe ensin, <i>mihin päädytään</i>. Rakenna sitten suunnitelma itse.</h1>
+        <p class="bigq">Olet Lumora Oy:n johdossa. Yritys miettii laajentumista Ruotsiin. Kuljet koko STRATMAP-prosessin läpi, teet päätökset itse ja johdat lopuksi suunnitelmaa HORIZONin tilannekuvan avulla.</p>
+        <div class="company"><span>Lumora Oy, Jyväskylä</span><span>38 henkeä</span><span>Liikevaihto 6,2 M€</span><span>LED-valaisimet kouluihin ja sairaaloihin</span><span>80 % myynnistä suomalaisiin julkisiin kiinteistöihin</span></div>
+        <div class="promise">
+          <div><span class="num">1</span><p><b>Yksi elävä suunnitelma.</b> Tavoitteet, toimenpiteet, rahat, ihmiset ja riskit kytkettynä toisiinsa, ei pinoa erillisiä dokumentteja.</p></div>
+          <div><span class="num">2</span><p><b>Valmiit varasuunnitelmat.</b> Tekoäly rakentaa vaihtoehdot, joihin pk-yrityksellä ei yleensä ole aikaa.</p></div>
+          <div><span class="num">3</span><p><b>Tilannekuva yhdellä silmäyksellä.</b> HORIZON kertoo, mikä on muuttunut, mitä se tarkoittaa ja mitä pitää päättää.</p></div>
+        </div>
+        <div class="next" style="justify-content:flex-start"><button class="btn gold" data-act="start">Aloita vaiheesta 0 →</button></div>
+      </div>
+      <div class="preview">${horizonView(3,true)}</div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="sub">Matka, jonka kuljet</div>
+    <div class="journeymap">
+      ${[
+        ["0 Pelisäännöt","Kuka päättää ja millä rajoilla?"],
+        ["1 Ensikatsaus","Kannattaako tätä selvittää?"],
+        ["2 Syvä ymmärrys","Mikä on totta, mikä oletusta?"],
+        ["3 Vaihtoehdot","Mikä tie valitaan?"],
+        ["4 Suunnitelma","Miten se tehdään ja mitä jos?"],
+        ["5 Toteutus","HORIZON ja JAMES mukaan"],
+        ["6 Siirtymä","Linjaan vai seuraavaan?"]
+      ].map(([a,b])=>`<div class="jm"><b>${a}</b><small>${b}</small></div>`).join("")}
+    </div>
+  </div>
+  <p class="fict">Lumora Oy, sen luvut, kumppanit ja kilpailijat ovat keksittyjä esimerkkejä. Ne eivät perustu yhteenkään todelliseen yritykseen.</p>`;
+}
+
+function phase0(){
+  const p=S.p0;
+  let fb="";
+  if (p.auth==="ceo") fb=`<div class="fb warn">Toimitusjohtaja ei voi yksin päättää yli 300 k€ investoinneista, koska yhtiöjärjestys varaa ne hallitukselle. STRATMAP ei keksi päätösvaltaa, se kirjaa sen sellaisena kuin se on. Valitse uudelleen.</div>`;
+  if (p.auth==="board") fb=`<div class="fb warn">Toimii, mutta hidastaa: hallitus kokoontuu kerran kuukaudessa. Pienet päätökset kannattaa delegoida. Valitse uudelleen.</div>`;
+  if (p.auth==="split") fb=`<div class="fb ok">Hyvä. Kirjattu: alle 20 k€ myyntijohtaja, alle 300 k€ toimitusjohtaja, yli 300 k€ hallitus. Tätä samaa sääntöä käyttävät myöhemmin myös HORIZON ja JAMES.</div>`;
+  let fb2="";
+  if (p.ready==="nogo") fb2=`<div class="fb info">Suunnittelu ei käynnisty. Leikkikentällä jatketaan silti: valitse GO tai ehdollinen GO nähdäksesi, mitä seuraa.</div>`;
+  if (p.ready==="go"||p.ready==="cgo") fb2=`<div class="fb ok">${p.ready==="cgo"?"Ehdollinen GO: ehtona on, että CFO toimittaa 12 kuukauden kassaennusteen ennen vaihetta 2.":"GO kirjattu."} Johto antaa suunnan: <b>”Selvittäkää, voiko Ruotsista tulla toinen kotimarkkina.”</b> Huomaa, että johto ei vielä päätä ratkaisua.</div>`;
+  return phaseHead(0,{h:"Ennen kuin suunnitellaan: kuka päättää ja millä säännöillä?",p:"Ensin sovitaan, miksi suunnitellaan, kuka osallistuu, kuka saa päättää mitä ja missä menevät rajat. Vasta sitten analysoidaan."}) +
+  threeCol(
+    [["Miksi suunnittelu aloitetaan juuri nyt?","Kotimaan kasvu on hidastunut kahtena vuonna. Ruotsista tulee kyselyjä."],
+     ["Mikä on punainen viiva?","Kassa ei saa painua alle 400 k€, eikä lisävelkaa yli miljoonaa."],
+     ["Paljonko rahaa ja aikaa on käytettävissä?","Enintään 900 k€ vuosina 2027–2028. Johto voi käyttää tähän noin 3 tuntia viikossa."]],
+    ["Kokoaa osallistujat ja heidän roolinsa","Kirjaa rajat ja riskinottohalun koneluettavaan muotoon","Arvioi, onko suunnittelulle riittävät edellytykset, ja suosittelee GO / ehdollinen GO / NO GO"],
+    prod("Suunnitteluvalmius ja pelisäännöt","Osallistujat, päätösoikeudet, tiedonsaanti, rajat","PRD-0001")+prod("Johdon alustava suunta","Mitä halutaan selvittää ja millaista onnistumista tavoitellaan","PRD-0002")
+  ) +
+  `<div class="decision"><h3>Tee päätös: kuka saa päättää Ruotsin laajentumisen asioista?</h3><p class="who">Tässä kirjataan yrityksen todelliset valtuudet. Fasilitaattori tai tekoäly ei saa päätösvaltaa vain siksi, että se vetää prosessia.</p>
+    <div class="opts">${opt("p0auth","ceo","Toimitusjohtaja yksin","Nopea ja yksinkertainen",p.auth==="ceo")}${opt("p0auth","board","Hallitus kaikesta","Varmin tapa",p.auth==="board")}${opt("p0auth","split","Porrastettu euromäärän mukaan","Myyntijohtaja, TJ ja hallitus eri rajoilla",p.auth==="split","rec")}</div>${fb}
+  </div>` +
+  (p.auth==="split" ? `<div class="decision"><h3>Valmiuspäätös: aloitetaanko suunnittelu?</h3><p class="who">Päättää: toimitusjohtaja. STRATMAP suosittelee ehdollista GO:ta, koska kassaennuste puuttuu.</p>
+    <div class="opts">${opt("p0ready","go","GO","Aloitetaan heti",p.ready==="go")}${opt("p0ready","cgo","Ehdollinen GO","Aloitetaan, CFO toimittaa kassaennusteen",p.ready==="cgo","rec")}${opt("p0ready","nogo","NO GO","Ei aloiteta nyt",p.ready==="nogo")}</div>${fb2}</div>` : "") +
+  value("Kukaan ei myöhemmin kysy, kuka tästä oikeastaan päättää. Rajat ja valtuudet on kirjattu kerran, ja koko järjestelmä noudattaa niitä.") +
+  nextBtn(p.ready==="go"||p.ready==="cgo");
+}
+
+const P1ST = [
+  {t:"Ruotsin julkiset kiinteistöt uusivat valaistustaan energiatehokkuusvaatimusten takia.", c:"FAKTA", e:"Ulkoinen fakta. STRATMAP tarkistaa sen lähteistä ja antaa sille varmuusasteen."},
+  {t:"Ruotsalaiset ostajat arvostavat suomalaista laatua ja maksavat siitä 5 % enemmän.", c:"OLETUS", e:"Kuulostaa uskottavalta, mutta kukaan ei ole tarkistanut. Tämä oletus seurataan koko matkan."},
+  {t:"Meillä on kaksi myyjää, eikä kumpikaan puhu ruotsia sujuvasti.", c:"FAKTA", e:"Yrityksen oma tieto. Vain te voitte kertoa tämän."},
+  {t:"Emme tiedä, vaativatko Ruotsin viranomaiset valaisimille erillisen sertifioinnin.", c:"AUKKO", e:"Tietoaukko kirjataan selvitettäväksi. Se ei ole kenenkään epäonnistuminen."},
+  {t:"Hallitus on päättänyt, että laajentuminen rahoitetaan ilman osakeantia.", c:"PÄÄTÖS", e:"Johdon päätös on raja, ei analyysin tulos."},
+  {t:"Pystymme toimittamaan Ruotsiin yhtä nopeasti kuin Suomeen.", c:"OLETUS", e:"Toimitusketjun osaajat haastavat tämän vaiheessa 2."}
+];
+function phase1(){
+  const p=S.p1, cats=["FAKTA","OLETUS","PÄÄTÖS","AUKKO"];
+  const all = P1ST.every((_,i)=>p.ans[i]);
+  const right = P1ST.filter((s,i)=>p.ans[i]===s.c).length;
+  const rows = P1ST.map((s,i)=>`<div class="sortrow"><p>${esc(s.t)}</p><div class="chips">${cats.map(c=>{
+      let cls = p.ans[i]===c ? "sel" : "";
+      if (p.checked){ if (c===s.c) cls="right"; else if (p.ans[i]===c) cls="wrong"; }
+      return `<button class="chip ${cls}" data-act="p1ans" data-i="${i}" data-v="${c}" ${p.checked?"disabled":""}>${c}</button>`;}).join("")}</div>${p.checked?`<p class="explain">${esc(s.e)}</p>`:""}</div>`).join("");
+  let gatefb="";
+  const gmap={proceed:"",reframe:"Kysymys muotoiltaisiin uudelleen (esim. Ruotsi + Norja) ja palattaisiin ensikatsaukseen.",defer:"Odotettaisiin sovittua tietoa tai ajankohtaa.",stop:"Tämä suunnittelupolku päättyisi."};
+  if (p.gate && p.gate!=="proceed") gatefb=`<div class="fb info">${gmap[p.gate]} Leikkikentällä jatketaan: valitse ”Jatketaan”.</div>`;
+  if (p.gate==="proceed") gatefb=`<div class="fb ok">Kirjattu: ”Jatketaan syvään selvitykseen.” Huomaa: tämä ei ole vielä päätös laajentua, vain päätös selvittää lisää.</div>`;
+  return phaseHead(1,{h:"Kannattaako tätä selvittää syvemmin – ja pystymmekö siihen?",p:"Nopea ensikuva kahdesta suunnasta yhtä aikaa: johdon strateginen näkemys ja toteuttajien arvio siitä, mitä se käytännössä vaatisi."}) +
+  threeCol(
+    [["Mitä Ruotsi tarkoittaa teille strategisesti?","Toisen kotimarkkinan, ettei kaikki ole kiinni Suomen kunnista."],
+     ["Millä nykyisillä kyvyillä voisitte aloittaa?","Tuote on valmis, ja tehtaalla on noin 30 % vapaata kapasiteettia."],
+     ["Mitä ette tiedä, mutta päätös vaatisi?","Hintatason, kilpailijat ja sen, tarvitaanko sertifiointia."]],
+    ["Hakee ulkoisen tiedon itse – asiakkaalta ei kysytä markkinaa","Erottelee keskustelusta faktat, oletukset, päätökset ja aukot","Rakentaa strategisen ja operatiivisen ensiarvion rinnakkain ja vertaa niitä"],
+    prod("Strateginen ensiarvio","Onko tässä merkittävä mahdollisuus?","PRD-0003")+prod("Toteutettavuuden ensiarvio","Pystymmekö tähän käytännössä?","PRD-0004")
+  ) +
+  `<div class="panel"><div class="sub">Kokeile: lajittele, mikä on faktaa ja mikä oletusta</div><p class="note" style="margin-bottom:10px">STRATMAP tekee tämän jokaisessa vaiheessa. Juuri tästä syntyy luotettava suunnitelma.</p>${rows}
+   <div class="next" style="margin-top:12px">${p.checked?`<span class="fb ${right>=5?"ok":"info"}">${right}/6 oikein. Oletukset kirjattiin suunnitelmaan seurattaviksi.</span>`:`<button class="btn" data-act="p1check" ${all?"":"disabled"}>Tarkista</button>`}</div></div>` +
+  (p.checked ? `<div class="decision"><h3>Päätösportti: miten suunnittelu jatkuu?</h3><p class="who">Päättää: toimitusjohtaja. Molemmat ensiarviot on tarkistettu.</p>
+   <div class="opts">${opt("p1gate","proceed","Jatketaan","Syvä selvitys käyntiin",p.gate==="proceed","rec")}${opt("p1gate","reframe","Muotoillaan uudelleen","Muutetaan kysymystä tai rajausta",p.gate==="reframe")}${opt("p1gate","defer","Odotetaan","Lisätietoa tai parempaa ajankohtaa",p.gate==="defer")}${opt("p1gate","stop","Lopetetaan","Ei jatketa",p.gate==="stop")}</div>${gatefb}</div>`:"") +
+  value("Ette käytä kuukausia asiaan, joka ei kanna. Ja kun jatkatte, tiedätte jo, mitkä asiat ovat oletuksia, joita pitää seurata.") +
+  nextBtn(p.gate==="proceed");
+}
+
+const ZIP = [
+  {s:"Myydään suoraan kunnille ja alueille omalla myyjällä.", o:"Myynti: Ruotsin julkiset hankinnat vaativat ruotsinkielisen tarjouksen. Nykyisellä väellä ehdimme tehdä 2 tarjousta kuukaudessa.", r:"Oletus korjattu: tarvitaan ruotsinkielinen myynti, joko oma tai kumppani. Tämä muuttaa vaihtoehtoja vaiheessa 3."},
+  {s:"Toimitusaika on sama kuin Suomessa.", o:"Logistiikka: rahtikumppani ajaa Ruotsiin vain kerran viikossa, joten toimitus on 6 päivää hitaampi.", r:"Kirjattu kriittinen ehto: toimitusvarmuus vähintään 95 %. Kirjattu riski: viikkorahti."},
+  {s:"Tavoite: 3 M€ liikevaihtoa Ruotsista vuoteen 2028 mennessä.", o:"Talous: 3 M€ vaatisi noin 1,6 M€ investoinnin, mutta raja on 900 k€.", r:"Tavoitetila tarkennettu realistiseksi: 1,5 M€ kannattavaa liikevaihtoa vuoden 2028 lopussa."}
+];
+function phase2(){
+  const p=S.p2;
+  const zips = ZIP.map((z,i)=>`<div class="zip" style="margin-top:${i?12:0}px"><div class="zcard zs"><span class="lbl">Strategia sanoo</span>${esc(z.s)}</div><div class="zcard zo"><span class="lbl">Toteuttajat vastaavat</span>${esc(z.o)}</div>${p.open.includes(i)?`<div class="zcard zr"><span class="lbl">Mitä tästä seurasi</span>${esc(z.r)}</div>`:`<div style="grid-column:1/-1"><button class="btn ghost" data-act="p2zip" data-i="${i}">Mitä tästä seuraa?</button></div>`}</div>`).join("");
+  const allOpen = p.open.length===ZIP.length;
+  return phaseHead(2,{h:"Nyt emme enää arvaa: mikä on totta?",p:"Rakennetaan näyttöön perustuva kokonaiskuva markkinasta, kilpailijoista ja omista vahvuuksista. Ja sitten ihmiset, jotka oikeasti toteuttavat suunnitelman, kertovat mikä toimii ja mikä ei."}) +
+  threeCol(
+    [["Missä te olette oikeasti kilpailijoita parempia?","Valaisimien käyttöikä ja huoltosopimukset."],
+     ["Ketkä voivat auttaa tai estää teitä Ruotsissa?","Kuntien hankintayksiköt, suunnittelutoimistot ja asentajat."],
+     ["Mitä tuotanto, logistiikka ja talous sanovat?","Kysytään heiltä suoraan: katso alta."]],
+    ["Kokoaa markkina-, kilpailija- ja sidosryhmäkuvan lähteistä","Antaa jokaiselle väitteelle varmuusasteen ja lähteen","Pakottaa strategian ja toteutuksen ristiriidat näkyviin – niitä ei siloitella pois"],
+    prod("Selvityksen käynnistys","Kuka osallistuu, mitä selvitetään, aikataulu","PRD-0005")+prod("Strateginen kokonaisarvio","Näyttöön perustuva kuva tilanteesta","PRD-0006")+prod("Toteuttajien arvio","Strategia kohtaa todellisuuden","PRD-0007")
+  ) +
+  `<div class="panel"><div class="sub">Kokeile: strategia kohtaa todellisuuden</div><p class="note" style="margin-bottom:10px">STRATMAPissa toteuttajien palaute voi muuttaa strategiaa. Kumpikaan taso ei jyrää toista hiljaa.</p>${zips}</div>
+  <div class="panel"><div class="sub">Jokaisella väitteellä on varmuusaste</div><div class="claims">
+    <div class="claim"><p>Ruotsin julkisten kiinteistöjen valaistusuudistusten markkina on noin 180 M€ vuodessa.</p><span class="grade g-p">Todennäköinen · 2 lähdettä</span></div>
+    <div class="claim"><p>CE-merkintä riittää, erillistä sertifiointia ei tarvita.</p><span class="grade g-v">Varmistettu · viranomaislähde</span></div>
+    <div class="claim"><p>Kilpailija Nordljus hinnoittelee noin 8 % Lumoraa alemmas.</p><span class="grade g-u">Epävarma · 1 vanha lähde</span></div>
+    <div class="claim"><p>Ostajat maksavat suomalaisesta laadusta 5 % enemmän.</p><span class="grade g-a">Oletus · seurataan</span></div>
+  </div><p class="note" style="margin-top:8px">Uskottavalta kuulostava tekoälyn väite ei ole vielä varmistettu fakta. Epävarmuus näytetään, sitä ei piiloteta.</p></div>` +
+  (allOpen ? `<div class="decision"><h3>Päätösportti: siirrytäänkö vaihtoehtojen rakentamiseen?</h3><p class="who">Päättää: toimitusjohtaja. Strateginen ja toteuttajien arvio on sovitettu yhteen.</p>
+    <div class="opts">${opt("p2gate","go","Rakentakaa vaihtoehdot","Aidosti erilaiset tiet samoilla kriteereillä",p.gate==="go","rec")}${opt("p2gate","more","Lisää selvitystä","Hintatasosta tarvitaan parempi lähde",p.gate==="more")}</div>
+    ${p.gate==="more"?`<div class="fb info">Hintatason selvitys lisättäisiin, ja päätös tehtäisiin kahden viikon päästä. Jatka valitsemalla ”Rakentakaa vaihtoehdot”.</div>`:""}
+    ${p.gate==="go"?`<div class="fb ok">Kirjattu. Johto antaa toimeksiannon: kolme aidosti erilaista vaihtoehtoa, sama kriteeristö, rahoitusraja 900 k€. Johto ei saa salaa valita voittajaa etukäteen.</div>`:""}</div>` : "") +
+  value("Suunnitelma rakentuu todellisuuden päälle eikä toiveiden. Virheellinen 3 M€ tavoite korjattiin nyt, eikä vasta vuoden päästä budjettikriisissä.") +
+  nextBtn(p.gate==="go");
+}
+
+function phase3(){
+  const p=S.p3;
+  const rows = ["A","B","C"].map(k=>{const s=STRAT[k]; return `<tr><td><b>${esc(s.name)}</b></td><td>${s.time}</td><td>${s.inv}</td><td>${esc(s.risk)}</td><td>${s.ctrl}</td><td>${esc(s.fit)}</td></tr>`;}).join("");
+  let sfb="";
+  if (p.strat==="C") sfb=`<div class="fb bad">C ylittää hallituksen asettaman 900 k€ rahoitusrajan. Sitä ei voi valita, ellei hallitus ensin erikseen muuta rajaa. Valitse A tai B.</div>`;
+  const chosen = p.strat==="A"||p.strat==="B";
+  if (chosen) sfb=`<div class="fb ok">Valittu: <b>${esc(STRAT[p.strat].name)}</b>. Kirjattu päätöshistoriaan. ${p.strat==="A"?"Huom: STRATMAP suositteli B:tä. Johdolla on oikeus valita toisin, ja perustelu tallennetaan.":""}</div>`;
+  const st = chosen ? STRESS[p.strat] : [];
+  const findings = st.slice(0,p.stressed).map(f=>`<div class="finding ${f.opp?"opp":""}"><span class="k">${f.k}</span><span>${esc(f.t)}<br><b>Mitä suunnitelmaan lisättiin:</b> ${esc(f.r)}</span></div>`).join("");
+  return phaseHead(3,{h:"Mikä tie valitaan – ja kestääkö se, kun todellisuus iskee?",p:"STRATMAP rakentaa aidosti erilaiset vaihtoehdot, vertaa niitä samoilla kriteereillä ja yrittää rikkoa ne ennen kuin todellisuus tekee sen. Valinnan tekee aina johto."}) +
+  threeCol(
+    [["Millä kriteereillä vaihtoehtoja verrataan?","Aika ensimmäiseen kauppaan, investointi, riski ja oma kontrolli."],
+     ["Mitä kukin vaihtoehto vaatisi käytännössä?","Toteuttajat arvioivat jokaisen ennen valintaa."],
+     ["Mistä emme jousta?","Laadusta ja takuusta. Ja kassarajasta."]],
+    ["Rakentaa 2–3 aidosti erilaista vaihtoehtoa","Toteuttajat arvioivat jokaisen toteutettavuuden ennen päätöstä","Tekoäly stressitestaa valitun vaihtoehdon: kilpailijan, asiakkaan ja kumppanin reaktiot"],
+    prod("Vaihtoehtojen toimeksianto","Rajat ja kriteerit, ei valmista vastausta","PRD-0009")+prod("Vaihtoehdot ja suositus","Erot, hyödyt, kustannukset, riskit","PRD-0010")+prod("Toteutusvaihtoehtojen päätöskatsaus","Miten valittu strategia toteutetaan","PRD-0015")+prod("Stressitestin raportti","Löydökset rakenteisena tietona","AI-haastesimulaatio")
+  ) +
+  `<div class="panel"><div class="sub">Vaihtoehdot samoilla kriteereillä</div><div class="tablewrap"><table><thead><tr><th>Vaihtoehto</th><th>Ensimmäinen kauppa</th><th>Investointi</th><th>Riski</th><th>Kontrolli</th><th>Rahoitusraja</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+  <div class="decision"><h3>Päätösportti: mikä strateginen vaihtoehto valitaan?</h3><p class="who">Päättää: hallitus (investointi voi ylittää 300 k€). Suositus: B, koska se on nopein ja jättää rahoitusvaraa.</p>
+    <div class="opts">${opt("p3strat","A","A · Oma myyntiyhtiö","Täysi kontrolli, hidas ja kallis",p.strat==="A")}${opt("p3strat","B","B · Jälleenmyyjäkumppani","Nopea, mutta riippuvuus kumppanista",p.strat==="B","rec")}${opt("p3strat","C","C · Yritysosto","Ylittää rahoitusrajan",p.strat==="C","blocked")}</div>${sfb}</div>` +
+  (chosen ? `<div class="panel"><div class="sub">Yritä rikkoa suunnitelma ennen kuin todellisuus tekee sen</div><p class="note" style="margin-bottom:10px">Tekoäly käy vaihtoehdon läpi kilpailijan, asiakkaan, kumppanin ja viranomaisen silmin. Löydökset muuttavat suunnitelmaa.</p>
+     <div style="display:flex;flex-direction:column;gap:8px">${findings}</div>
+     <div class="next" style="margin-top:10px">${p.stressed<3?`<button class="btn" data-act="p3stress">${p.stressed?"Seuraava löydös":"Käynnistä stressitesti"}</button>`:`<span class="note">Stressitesti on sidottu juuri tähän versioon. Jos vaihtoehto muuttuu olennaisesti, testi ajetaan uudelleen.</span>`}</div></div>` : "") +
+  (chosen && p.stressed>=3 ? `<div class="decision"><h3>Päätösportti: miten valittu tie toteutetaan?</h3><p class="who">Päättää: toimitusjohtaja. Molemmat toteutustavat on stressitestattu.</p>
+    <div class="opts">${opt("p3exec","pilot","Pilotti ensin","Tukholman ja Uppsalan alue 2027, laajennus 2028",p.exec==="pilot","rec")}${opt("p3exec","wide","Koko Etelä-Ruotsi kerralla","Nopeampi kasvu, mutta stressitesti näytti toimitusten ylikuormittuvan",p.exec==="wide")}</div>
+    ${p.exec?`<div class="fb ok">Kirjattu: ${p.exec==="pilot"?"pilotti Tukholman ja Uppsalan alueella":"koko Etelä-Ruotsi kerralla. Toimitusriski kirjattiin korkeaksi"}.</div>`:""}</div>` : "") +
+  value("Saatte vaihtoehdot, joiden rakentamiseen pienellä johtoryhmällä ei yleensä ole aikaa, ja tiedätte etukäteen, missä kohtaa valittu suunnitelma voi murtua.") +
+  nextBtn(chosen && p.stressed>=3 && !!p.exec);
+}
+
+function chainData(){
+  const strat=S.p3.strat||"B";
+  return [
+    {lab:"Tavoitetila", nodes:[{id:"ts",t:"Vuoden 2028 lopussa Ruotsi tuo 1,5 M€ kannattavaa liikevaihtoa",l:["o1","o2"]}]},
+    {lab:"Tavoitteet", nodes:[{id:"o1",t:"Lumora on hyväksytty toimittaja 15 julkisessa kiinteistöorganisaatiossa",l:["ts","c1","c2"]},{id:"o2",t:"Ruotsin myynnin kate vähintään 32 %",l:["ts","c2"]}]},
+    {lab:"Ehdot", nodes:[{id:"c1",t:strat==="A"?"Oma myyjä tekee vähintään 4 tarjousta kuukaudessa":"Kumppani tekee vähintään 4 tarjousta kuukaudessa",l:["o1","e1"]},{id:"c2",t:"Toimitusvarmuus vähintään 95 %",l:["o1","o2","e2"]}]},
+    {lab:"Vaikutukset", nodes:[{id:"e1",t:"Ostajat tuntevat Lumoran ja kutsuvat sen kilpailuihin",l:["c1","a1","a2","a3"]},{id:"e2",t:"Toimitukset tulevat luvatusti",l:["c2","a4"]}]},
+    {lab:"Toimenpiteet", nodes:[
+      {id:"a1",t:strat==="A"?"Rekrytoidaan ruotsinkielinen myyjä (Q1)":"Kumppanisopimus yksinoikeudella (Q1)",l:["e1"]},
+      {id:"a2",t:"Ruotsinkieliset tarjouspohjat (JAMES valmistelee)",l:["e1"]},
+      {id:"a3",t:"Valaistusmessut Göteborgissa (toukokuu)",l:["e1"]},
+      {id:"a4",t:"Kaksi rahtipäivää viikossa (sopimus Q1)",l:["e2"]}]}
+  ];
+}
+function phase4(){
+  const p=S.p4, strat=S.p3.strat||"B", alt=ALT1[strat];
+  const data=chainData();
+  let lit=new Set();
+  if (p.focus){ const all={}; data.forEach(l=>l.nodes.forEach(n=>all[n.id]=n));
+    const walk=(id,dir)=>{ if(lit.has(id+dir))return; lit.add(id+dir); lit.add(id); (all[id].l||[]).forEach(x=>{ const ix=ord(x), iy=ord(id); if(dir==="up"&&ix<iy)walk(x,"up"); if(dir==="down"&&ix>iy)walk(x,"down"); }); };
+    const ord=id=>data.findIndex(l=>l.nodes.some(n=>n.id===id));
+    walk(p.focus,"up"); walk(p.focus,"down"); }
+  const chain = data.map((l,i)=>`${i?`<div class="arrow">▲ johtaa kohti</div>`:""}<div class="lvl"><span class="lab">${l.lab}</span><div class="nodes">${l.nodes.map(n=>`<button class="node ${p.focus?(lit.has(n.id)?"hl":"dim"):""}" data-act="p4focus" data-v="${n.id}">${esc(n.t)}</button>`).join("")}</div></div>`).join("");
+  const locks = [
+    {ic:"🔍",b:"Tarkistettu",s:"Onko suunnitelma riittävän hyvä? Stressitestattu, ristiriidat ratkaistu.",who:"Suunnitteluvastaavat"},
+    {ic:"✍️",b:"Hyväksytty",s:"Hallitus hyväksyy juuri tämän version. Mitään ei vielä käynnisty.",who:"Hallitus"},
+    {ic:"▶️",b:"Käynnistetty",s:"Erillinen toteutuslupa. Vasta tämä herättää HORIZONin ja JAMESin.",who:"Hallitus"}
+  ];
+  const lockMsgs=["","Suunnitelma on tarkistettu. Se ei vielä tarkoita, että se on hyväksytty.","Suunnitelma on hyväksytty. Huomaa: mitään ei vielä tapahdu. HORIZON on valmiustilassa ja JAMES odottaa.","Toteutuslupa annettu pilottialueelle. HORIZON ja JAMES käynnistyvät."];
+  return phaseHead(4,{h:"Miten tämä tehdään käytännössä – ja mitä jos jokin menee pieleen?",p:"Valittu tie muutetaan yhdeksi suunnitelmaksi: mitä tehdään, kuka tekee, millä rahalla, miten onnistuminen tunnistetaan, kuka saa päättää mitä – ja valmiit varasuunnitelmat."}) +
+  threeCol(
+    [["Kuka vastaa mistäkin Ruotsin toiminnassa?","Myyntijohtaja vastaa, TJ seuraa kuukausittain, hallitus neljännesvuosittain."],
+     ["Miten tiedätte puolen vuoden päästä, että työ muutti tilannetta?","Tilauskannasta ja voitetuista kilpailuista, ei tehtyjen soittojen määrästä."],
+     ["Mitä tekoäly saa tehdä itsenäisesti?","Valmistella ja kääntää tarjouksia. Ei lähettää eikä allekirjoittaa."]],
+    ["Muodostaa toteutuslogiikan: toimenpide → vaikutus → ehto → tavoite","Johtaa resurssi- ja osaamistarpeet, joista teille näytetään vain olennaiset aukot","Rakentaa valmiit varasuunnitelmat stressitestin löydöksistä"],
+    prod("Strateginen toteutuskonsepti","Miten kokonaisuus toimii","PRD-0018")+prod("Operatiivinen toteutuskonsepti","Miten toiminnot toimivat yhdessä","PRD-0024")+prod("Valtuudet ja rajat","Kuka saa tehdä mitä","PRD-0020")+prod("Onnistumisen arviointi","Mistä tiedämme, että tämä toimii","PRD-0021")+prod("Resurssit ja valmius","Mistä ihmiset ja rahat saadaan ajoissa","PRD-0026")+prod("Toteutussuunnitelma","Strateginen ja operatiivinen kerros yhdessä","PRD-0028 + PRD-0035")+prod("Varasuunnitelmat","Valmiit vaihtoehtoiset polut","PRD-0033 / 0034")
+  ) +
+  `<div class="panel"><div class="sub">Kokeile: klikkaa mitä tahansa palaa ja näe, mihin se kytkeytyy</div><p class="note" style="margin-bottom:10px">Tämä on se ”suunnitelma tietona”. Jokainen toimenpide tietää, mitä tavoitetta se palvelee. Tehty toimenpide ei kuitenkaan vielä todista, että tavoite liikkuu.</p><div class="chain">${chain}</div>${p.focus?`<div class="next" style="margin-top:8px"><button class="btn ghost" data-act="p4focus" data-v="">Poista korostus</button></div>`:""}</div>
+  <div class="cols">
+    <div class="panel"><div class="sub">Valmiit varasuunnitelmat</div>
+      <div class="fresh"><b>${esc(alt.name)}</b><span><b>Laukaisuehto:</b> ${esc(alt.trig)}</span><span><b>Toimenpide:</b> ${esc(alt.act)}</span><span><b>Päättää:</b> ${esc(alt.who)}</span></div>
+      <div class="fresh" style="margin-top:12px"><b>Varasuunnitelma 2: jatkopolku Norjaan</b><span><b>Laukaisuehto:</b> Ruotsin tilauskanta ylittää 1 M€ vuoden 2028 toisella neljänneksellä</span><span><b>Toimenpide:</b> Norjan laajennuksen suunnittelu käynnistetään</span></div>
+      <p class="note" style="margin-top:10px">Varasuunnitelma ei käynnisty itsestään. HORIZON kertoo, kun ehto lähestyy, ja johto päättää.</p></div>
+    <div class="panel"><div class="sub">Valtuudet ja rajat</div><ul class="clean">
+      <li>Alle 20 k€: myyntijohtaja. Alle 300 k€: toimitusjohtaja. Yli 300 k€: hallitus.</li>
+      <li>JAMES saa valmistella, kääntää ja seurata hankintailmoituksia.</li>
+      <li>JAMES ei saa lähettää tarjousta ilman myyntijohtajan hyväksyntää eikä allekirjoittaa sopimuksia.</li>
+      <li>Hintajousto enintään 4 % ilman hallitusta.</li></ul>
+      <div class="sub" style="margin-top:14px">Kaksi erilaista mittaria</div><ul class="clean">
+      <li><b>Toimintamittari:</b> tarjouksia kuukaudessa. Teimmekö sovitut asiat?</li>
+      <li><b>Vaikutusmittari:</b> voitetut kilpailut ja tilauskanta. Muuttuiko tilanne?</li></ul></div>
+  </div>
+  <div class="decision"><h3>Kolme erillistä avainta: tarkistettu, hyväksytty, käynnistetty</h3><p class="who">Avaa avaimet järjestyksessä. Jokainen on oma päätöksensä, eikä yksi tarkoita toista.</p>
+    <div class="locks">${locks.map((l,i)=>`<div class="lock ${p.locks>i?"open":""}"><span class="ic" aria-hidden="true">${p.locks>i?"🔓":"🔒"}</span><b>${l.b}</b><span>${l.s}</span><span>Päättää: ${l.who}</span>${p.locks===i?`<button class="btn" data-act="p4lock">${i===2?"Anna toteutuslupa":i===1?"Hyväksy":"Merkitse tarkistetuksi"}</button>`:""}</div>`).join("")}</div>
+    ${p.locks?`<div class="fb ${p.locks===3?"ok":"info"}">${lockMsgs[p.locks]}</div>`:""}</div>` +
+  value("Yksi suunnitelma, josta näkee, miksi kukin asia tehdään. Ja varasuunnitelmat ovat valmiina ennen kuin niitä tarvitaan, ei vasta kriisin keskellä.") +
+  nextBtn(p.locks===3,"Siirry toteutukseen →");
+}
+
+function phase5(){
+  const p=S.p5, m=p.month, strat=S.p3.strat||"B", alt=ALT1[strat];
+  let dec="";
+  if (m===0) dec = `<div class="decision"><h3>Ei päätettävää tässä kuussa</h3><p>Hyvä tilannekuva ei täytä ruutua mittareilla. Kun kaikki etenee, HORIZON sanoo sen yhdellä lauseella. JAMES valmisteli tarjouksia, mutta huomaa: tehty työ ei vielä todista, että suunnitelma toimii.</p></div>`;
+  if (m===1) dec = `<div class="decision"><h3>Päätösehdotus: kilpailija laski hintoja 6 %</h3><p class="who">Päättää: toimitusjohtaja (valtuuksissa). HORIZON suosittelee, mutta ei päätä.</p>
+    <p>HORIZON ei näytä pelkkää uutista. Se kertoo, mitä suunnitelman kohtaa se koskee: oletusta, että ostajat maksavat 5 % enemmän. Lähde on epävarma.</p>
+    <div class="opts">${opt("p5d","m2:watch","Seurataan","Ei muutosta, tarkistetaan ensi kuussa",p.d.m2==="watch")}${opt("p5d","m2:flex","Sallitaan 4 % hintajousto","Mahtuu toimitusjohtajan valtuuksiin",p.d.m2==="flex","rec")}${opt("p5d","m2:cut","Lasketaan hintoja 8 %","Ylittää 4 %:n rajan",p.d.m2==="cut","blocked")}</div>
+    ${p.d.m2==="cut"?`<div class="fb bad">8 % ylittää valtuudet. Toimitusjohtaja ei voi päättää tätä yksin, vaan asia vietäisiin hallitukselle. Valitse toinen.</div>`:p.d.m2?`<div class="fb ok">Päätös kirjattu. HORIZON ei muuttanut suunnitelmaa itse. Muutos tehtiin teidän päätöksellänne.</div>`:""}</div>`;
+  if (m===2) dec = `<div class="decision"><h3>Tieto puuttuu</h3><p>Kumppanin kuukausiraportti ei tullut. HORIZON näyttää tilauskannan arviona ja kertoo, että luottamus on matala. Puuttuva tieto ei tarkoita huonoa tulosta, eikä HORIZON arvaa lukua.</p>
+    <div class="opts">${opt("p5d","m3:ack","Selvä, JAMES muistuttaa kumppania","Muistutus on valtuuksien sisällä",p.d.m3==="ack","rec")}</div></div>`;
+  if (m===3) dec = `<div class="decision"><h3>Ennakkovaroitus: varasuunnitelman laukaisuehto lähestyy</h3><p class="who">Päättää: toimitusjohtaja. Päätös tarvitaan viimeistään 15.6., jotta myyjä ehtii aloittaa ennen syksyn hankintakierrosta.</p>
+    <p>${esc(alt.event)} Laukaisuehto: ${esc(alt.trig.toLowerCase())}.</p>
+    <div class="box"><h4>Onko varasuunnitelma vielä käyttökelpoinen?</h4><div class="fresh">
+      <span>✓ Perustuu nykyiseen hyväksyttyyn suunnitelmaan</span>
+      <span>✓ Kustannus (${strat==="A"?"60 k€":"90 k€/v"}) mahtuu toimitusjohtajan valtuuksiin</span>
+      <span>✓ Stressitesti on ajan tasalla</span>
+      <span>⚠ ${strat==="A"?"Kumppanilistan yhteystiedot":"Rekrytointipaketin palkkatiedot"} ovat 8 kuukautta vanhoja – JAMES päivitti ne</span></div></div>
+    <div class="opts">${opt("p5d","m4:activate","Aktivoi varasuunnitelma nyt","Saadaan 2 kuukautta lisäaikaa",p.d.m4==="activate","rec")}${opt("p5d","m4:wait","Odotetaan kuukausi","Katsotaan, palaako tilanne",p.d.m4==="wait")}</div>
+    ${p.d.m4==="activate"?`<div class="fb ok">Päätös kirjattu: toimitusjohtaja aktivoi varasuunnitelman 1. JAMES käynnistää ${strat==="A"?"kumppanisopimuksen valmistelun":"rekrytoinnin"} valtuuksien rajoissa.</div>`:p.d.m4==="wait"?`<div class="fb info">Kirjattu: odotetaan. HORIZON seuraa ehtoa, mutta ei toimi omin päin.</div>`:""}</div>`;
+  if (m===4){
+    if (p.d.m4==="activate") dec = `<div class="decision"><h3>Tehty työ ja saatu tulos ovat eri asioita</h3><p>Tarjouksia tehtiin taas 3, ja messuilla tavattiin 22 ostajaa. Silti voitettuja kilpailuja on vasta 1/6. Toimintamittari näyttää hyvää, vaikutusmittari ei vielä. HORIZON näyttää molemmat erikseen, ettei kiire näytä onnistumiselta.</p>
+      <div class="opts">${opt("p5d","m5:ok","Selvä","Seurataan voittoprosenttia",p.d.m5==="ok")}</div></div>`;
+    else dec = `<div class="decision"><h3>Laukaisuehto täyttyi</h3><p class="who">Päättää: toimitusjohtaja. HORIZON ei käynnistä varasuunnitelmaa itse.</p><p>Tarjouksia tehtiin vain 1. Ehto ”alle 2 kahtena kuukautena” on täyttynyt. Kuukauden odotus maksoi aikaa: myyjä ehtii aloittaa vasta syyskuussa.</p>
+      <div class="opts">${opt("p5d","m5:activate","Aktivoi varasuunnitelma nyt","Kirjataan päätöshistoriaan",p.d.m5==="activate","rec")}${opt("p5d","m5:no","Ei aktivoida","Hyväksytään riski tietoisesti",p.d.m5==="no")}</div>
+      ${p.d.m5?`<div class="fb ${p.d.m5==="activate"?"ok":"warn"}">${p.d.m5==="activate"?"Päätös kirjattu. JAMES käynnistää toimenpiteen.":"Kirjattu tietoisena riskinä. HORIZON jatkaa seurantaa, ja tilauskanta jää jälkeen."}</div>`:""}</div>`;
+  }
+  if (m===5){
+    const D=hzData(); const r=D.act[5]/PLAN_ORDERS[5];
+    dec = `<div class="decision"><h3>Puolivuotiskatsaus</h3><p>Tilauskanta on ${D.act[5]} k€, kun suunnitelma oli ${PLAN_ORDERS[5]} k€ (${Math.round(r*100)} %). ${r>=0.75?"Suunta on oikea, ja varasuunnitelma paikkasi kumppaniriskin ajoissa.":"Jäljessä ollaan, koska varasuunnitelma käynnistyi myöhään tai ei lainkaan. Tämä näkyy päätöshistoriassa."} Toimitusvarmuus pysyi ehdon rajalla ja kassa selvästi punaisen viivan yläpuolella.</p>
+      <p class="who">HORIZON kokoaa katsauksen ja jäädyttää sen päätöshetken versioksi. Hallitus vahvistaa sen erikseen. HORIZON ei hyväksy omaa arviotaan.</p>
+      <div class="opts">${opt("p5d","m6:endorse","Hallitus vahvistaa katsauksen","Suunnitelma jatkuu, pilotti laajenee 2028",p.d.m6==="endorse","rec")}</div></div>`;
+  }
+  const keyFor=["", "m2","m3","m4","m5","m6"][m];
+  if (keyFor && p.d[keyFor] && p.d[keyFor]!=="cut") dec = dec.replace(/<\/div>\s*$/, rerunBox(keyFor+":"+p.d[keyFor])+"</div>");
+  const canNext = m===0 || (m===1&&p.d.m2&&p.d.m2!=="cut") || (m===2&&p.d.m3) || (m===3&&p.d.m4) || (m===4&&p.d.m5) || (m===5&&p.d.m6);
+  return phaseHead(5,{h:"Suunnitelma elää: HORIZON pitää tilannekuvan ja JAMES auttaa tekemään",p:"HORIZON seuraa muutoksia joka päivä. Aina kun jokin suunnitelmaan vaikuttava asia muuttuu tai teette päätöksen, se laskee suunnitelman uudelleen, arvioi tarvitaanko päivitystä ja esittää tarvittaessa varasuunnitelman käyttöönottoa. JAMES tekee vain sen, mihin sillä on lupa."}) +
+  `<p class="fict">Leikkikentässä hypätään kuukausi kerrallaan, jotta ehdit tehdä päätökset. Jokaisen kuukauden sisällä näet päivä päivältä, mitä HORIZON huomasi ja miten suunnitelma eli.</p>` +
+  horizonView(m,false) + dec +
+  `<div class="next">${m>0?`<button class="btn ghost" data-act="p5prev">← Edellinen kuukausi</button>`:""}${m<5?`<button class="btn" data-act="p5next" ${canNext?"":"disabled"}>Seuraava kuukausi →</button>`:`<button class="btn gold" data-act="next" ${canNext?"":"disabled"}>Hyppää vuoden 2028 loppuun →</button>`}</div>` +
+  value("Ette joudu kokoamaan tilannekuvaa itse raporteista. Näette, mikä on muuttunut, miksi sillä on väliä ja mitä pitää päättää – ajoissa, ei vasta kun ongelma on jo käsissä.");
+}
+
+function phase6(){
+  const p=S.p6, D=hzData();
+  const late = S.p5.d.m4!=="activate";
+  const result = S.p5.d.m4==="activate" ? 1.6 : (S.p5.d.m5==="activate" ? 1.35 : 1.1);
+  const pct = Math.round(result/1.5*100);
+  const m = {line:"Ruotsin toiminta siirretään normaaliin liiketoimintaan. Vastuu myyntijohtajalle, seuranta osaksi kuukausiraporttia.",norway:"Varasuunnitelma 2 käynnistyy suunnitteluun: Norjan laajennus. Ruotsi jatkuu nykyisellä toteutusluvalla.",both:"Ruotsi siirtyy linjaan ja Norjan suunnittelu alkaa rinnalla."};
+  return phaseHead(6,{h:"Tavoite on lähellä. Mitä seuraavaksi?",p:"Joulukuu 2028. Toteutus on kestänyt kaksi vuotta. Nyt päätetään, siirtyykö Ruotsi normaaliin liiketoimintaan, jatketaanko seuraavaan vaiheeseen vai molempia."}) +
+  `<div class="panel"><div class="tiles">
+    <div class="tile"><span class="tl">Ruotsin liikevaihto 2028</span><span class="tv tnum">${result.toFixed(2).replace(".",",")} M€</span><span class="pill ${pct>=100?"p-ok":pct>=85?"p-warn":"p-bad"}">${pct} % tavoitetilasta</span></div>
+    <div class="tile"><span class="tl">Hyväksytyt toimittajasopimukset</span><span class="tv tnum">${pct>=100?16:pct>=85?13:10} / 15</span><span class="note">Tavoite</span></div>
+    <div class="tile"><span class="tl">Kate</span><span class="tv tnum">${pct>=100?"33":"30"} %</span><span class="note">Tavoite 32 %</span></div>
+  </div><p class="note" style="margin-top:10px">${late?"Varasuunnitelman myöhäinen käynnistys näkyy lopputuloksessa. Päätöshistoriasta näkee tarkalleen, missä kohtaa aikaa menetettiin.":"Varasuunnitelman aikainen käynnistys vuonna 2027 näkyy lopputuloksessa."}</p></div>` +
+  threeCol(
+    [["Kenelle Ruotsin toiminta siirtyy?","Myyntijohtajalle, osaksi normaalia johtamista."],
+     ["Mitä velvoitteita jää voimaan?","Takuut, huoltosopimukset ja kumppanisopimus."],
+     ["Onko aika seuraavalle askeleelle?","Norja on ollut varasuunnitelmana valmiina vuodesta 2027."]],
+    ["HORIZON suosittelee siirtymän suunnittelua, mutta ei voi käynnistää sitä itse","Kokoaa siirrettävät asiat, velvoitteet ja vastuut","Ruotsin toteutus jatkuu rinnalla, kunnes siirtymä on tehty"],
+    prod("Siirtymän suunnittelulupa","Lupa suunnitella, ei vielä toteuttaa","Siirtymäportti")+prod("Siirtymäpaketti","Mitä siirretään, kenelle ja millä ehdoilla","Transition planning package")
+  ) +
+  `<div class="decision"><h3>Päätösportti: mitä aletaan suunnitella?</h3><p class="who">Päättää: hallitus. Päätös antaa luvan suunnitella siirtymää, ei toteuttaa sitä.</p>
+    <div class="opts">${opt("p6","line","Ruotsi normaaliin liiketoimintaan","Vastuu linjaan, projektimainen ohjaus päättyy",p.choice==="line")}${opt("p6","norway","Käynnistetään Norjan suunnittelu","Varasuunnitelma 2 suunnitteluun",p.choice==="norway")}${opt("p6","both","Molemmat","Ruotsi linjaan ja Norja suunnitteluun",p.choice==="both","rec")}</div>
+    ${p.choice?`<div class="fb ok">${m[p.choice]} Mikään ei käynnisty automaattisesti: toteutus vaatii vielä oman päätöksensä.</div>`:""}</div>` +
+  value("Suunnitelma ei jää roikkumaan. Se päättyy, siirtyy linjaan tai jatkuu seuraavaan vaiheeseen hallitusti, ja kaikki opittu on tallessa.") +
+  nextBtn(!!p.choice,"Katso, mitä sait →");
+}
+
+function endScreen(){
+  const c={}; PLANTYPES.forEach(([k])=>c[k]=0); S.plan.forEach(x=>c[x.type]++);
+  return `<div class="panel phasehead"><span class="eyebrow">Tulos</span><h2>Tämän sinä juuri rakensit</h2><p class="bigq">Kuljit läpi koko STRATMAP-prosessin: pelisäännöistä ensikatsaukseen, näyttöön, vaihtoehtoihin, suunnitelmaan, toteutukseen ja siirtymään. Teit ${S.hist.length} päätöstä, ja suunnitelmassa on ${S.plan.length} toisiinsa kytkettyä palaa.</p></div>
+  <div class="cols">
+    <div class="panel"><div class="sub">Mitä asiakas saa</div><ul class="clean">
+      <li><b>Yksi elävä suunnitelma</b>, jossa jokainen toimenpide on kytketty tavoitteeseen, ehtoon, rahaan ja vastuuhenkilöön.</li>
+      <li><b>Valmiit varasuunnitelmat</b>, joiden laukaisuehtoja seurataan jatkuvasti.</li>
+      <li><b>HORIZON-tilannekuva</b>, joka kertoo, mikä muuttui ja mitä pitää päättää.</li>
+      <li><b>JAMES</b>, joka tekee valmistelutyön ja toimii vain luvan rajoissa.</li>
+      <li><b>Päätöshistoria</b>, josta näkee, kuka päätti mitä ja millä tiedolla.</li></ul></div>
+    <div class="panel"><div class="sub">Kolme asiaa, jotka STRATMAP pitää aina erillään</div><ul class="clean">
+      <li><b>Tarkistettu, hyväksytty ja käynnistetty</b> ovat kolme eri päätöstä.</li>
+      <li><b>Hälytys tai täyttynyt ehto ei ole lupa.</b> Päätöksen tekee aina ihminen, jolla on valtuus.</li>
+      <li><b>Tehty työ ei todista tulosta.</b> Toiminta ja vaikutus mitataan erikseen.</li></ul></div>
+  </div>
+  <div class="panel"><div class="sub">Suunnitelmasi palat</div><div class="counts" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">${PLANTYPES.map(([k,l])=>`<div class="cnt"><span>${l}</span><b>${c[k]}</b></div>`).join("")}</div></div>
+  <div class="next"><button class="btn ghost" data-act="restart">Pelaa uudelleen eri valinnoilla</button><button class="btn gold" data-act="go" data-v="5">Palaa HORIZONiin</button></div>
+  <p class="fict">Kaikki luvut ja yritykset ovat keksittyjä. Leikkikenttä havainnollistaa STRATMAP-menetelmää, eikä se ole todellinen suunnitelma.</p>`;
+}
+
+/* ---------- plan accrual on completion ---------- */
+function accrue(step){
+  const strat=S.p3.strat||"B";
+  if (step===0){
+    addPlan("r1","rule","Investointivaltuudet: 20 k€ / 300 k€ / hallitus");
+    addPlan("r2","rule","Punainen viiva: kassa vähintään 400 k€");
+    addPlan("r3","rule","Rahoitusraja 900 k€ vuosille 2027–2028");
+  }
+  if (step===1){
+    addPlan("a1","asm","Ostajat maksavat 5 % enemmän suomalaisesta laadusta");
+    addPlan("a2","asm","Toimitus Ruotsiin yhtä nopeasti kuin Suomeen");
+    addPlan("g0","goal","Selvitetään Ruotsi toiseksi kotimarkkinaksi");
+  }
+  if (step===2){
+    removePlan("g0");
+    addPlan("ts","goal","Tavoitetila: 1,5 M€ Ruotsista vuoden 2028 lopussa");
+    addPlan("c2","cond","Toimitusvarmuus vähintään 95 %");
+    addPlan("k1","risk","Viikkorahti hidastaa toimituksia");
+    addPlan("a3","asm","Tarvitaan ruotsinkielinen myynti");
+  }
+  if (step===3){
+    addPlan("k2","risk", strat==="A"?"Myyjän rekrytointi kestää 4–6 kk":"Kumppani voi suosia kilpailijaa hintasodassa");
+    addPlan("k3","risk", strat==="A"?"Osaaminen yhden myyjän varassa":"Kumppanin myynti yhden henkilön varassa");
+    addPlan("k4","risk","Mahdollisuus: messut ennen syksyn hankintakierrosta");
+  }
+  if (step===4){
+    addPlan("o1","goal","15 hyväksyttyä toimittajasopimusta");
+    addPlan("o2","goal","Ruotsin kate vähintään 32 %");
+    addPlan("c1","cond", strat==="A"?"Oma myyjä: vähintään 4 tarjousta/kk":"Kumppani: vähintään 4 tarjousta/kk");
+    addPlan("x1","act", strat==="A"?"Ruotsinkielisen myyjän rekrytointi":"Kumppanisopimus yksinoikeudella");
+    addPlan("x2","act","Ruotsinkieliset tarjouspohjat (JAMES)");
+    addPlan("x3","act","Valaistusmessut Göteborgissa");
+    addPlan("x4","act","Kaksi rahtipäivää viikossa");
+    addPlan("m1","meas","Toimintamittari: tarjouksia kuukaudessa");
+    addPlan("m2","meas","Vaikutusmittari: tilauskanta ja voitetut kilpailut");
+    addPlan("v1","alt", ALT1[strat].name);
+    addPlan("v2","alt","Varasuunnitelma 2: jatkopolku Norjaan");
+    addPlan("r4","rule","JAMES ei lähetä tarjouksia ilman hyväksyntää");
+  }
+}
+
+/* ---------- render ---------- */
+function render(){
+  document.body.classList.toggle("showtech", S.tech);
+  $("#techbtn").setAttribute("aria-pressed", String(S.tech));
+  const st = $("#stage");
+  const map = {intro, end:endScreen};
+  const screens=[phase0,phase1,phase2,phase3,phase4,phase5,phase6];
+  st.innerHTML = typeof S.step==="number" ? screens[S.step]() : map[S.step]();
+  S.p5.anim = false;
+  renderRail(); renderSide();
+}
+function goStep(s){ S.step=s; render(); window.scrollTo({top:0,behavior:"smooth"}); }
+
+document.addEventListener("click", e=>{
+  const b = e.target.closest("[data-act]"); if(!b || b.disabled) return;
+  const a=b.dataset.act, v=b.dataset.v;
+  const prevStep = S.step;
+  switch(a){
+    case "tech": S.tech=!S.tech; break;
+    case "restart": S=fresh(); goStep("intro"); return;
+    case "start": S.reached=Math.max(S.reached,0); goStep(0); return;
+    case "go": goStep(v==="intro"||v==="end"?v:Number(v)); return;
+    case "next":{
+      if (typeof S.step==="number"){ accrue(S.step);
+        if (S.step<6){ S.reached=Math.max(S.reached,S.step+1); if(S.step===4) S.p5.anim=true; goStep(S.step+1); }
+        else goStep("end");
+      }
+      return;}
+    case "p0auth": S.p0.auth=v; if(v==="split") logDecision("p0a","Valtuudet porrastetaan euromäärän mukaan","Hallitus"); break;
+    case "p0ready": S.p0.ready=v; if(v!=="nogo") logDecision("p0r",v==="cgo"?"Ehdollinen GO suunnittelulle":"GO suunnittelulle","Toimitusjohtaja"); break;
+    case "p1ans": S.p1.ans[b.dataset.i]=v; break;
+    case "p1check": S.p1.checked=true; break;
+    case "p1gate": S.p1.gate=v; if(v==="proceed") logDecision("p1g","Jatketaan syvään selvitykseen","Toimitusjohtaja"); break;
+    case "p2zip": if(!S.p2.open.includes(+b.dataset.i)) S.p2.open.push(+b.dataset.i); break;
+    case "p2gate": S.p2.gate=v; if(v==="go") logDecision("p2g","Rakennetaan strategiset vaihtoehdot","Toimitusjohtaja"); break;
+    case "p3strat": S.p3.strat=v; if(v!=="C"){ S.p3.stressed=0; S.p3.exec=null; logDecision("p3s","Valittu "+STRAT[v].name,"Hallitus"); } break;
+    case "p3stress": S.p3.stressed=Math.min(3,S.p3.stressed+1); break;
+    case "p3exec": S.p3.exec=v; logDecision("p3e",v==="pilot"?"Toteutus: pilotti Tukholma–Uppsala":"Toteutus: koko Etelä-Ruotsi","Toimitusjohtaja"); break;
+    case "p4focus": S.p4.focus=v||null; break;
+    case "p4lock": S.p4.locks++; logDecision("p4l"+S.p4.locks,["Suunnitelma tarkistettu","Suunnitelma hyväksytty","Toteutuslupa pilottialueelle"][S.p4.locks-1], S.p4.locks===1?"Suunnitteluvastaavat":"Hallitus"); break;
+    case "p5d":{ const [k,val]=v.split(":"); S.p5.d[k]=val;
+      const T={"m2:watch":"Kilpailijan hinnanlasku: seurataan","m2:flex":"Sallitaan 4 % hintajousto","m3:ack":"Kumppanille muistutus puuttuvasta raportista","m4:activate":"Varasuunnitelma 1 aktivoitu","m4:wait":"Varasuunnitelma: odotetaan kuukausi","m5:activate":"Varasuunnitelma 1 aktivoitu (ehto täyttyi)","m5:no":"Varasuunnitelmaa ei aktivoida: riski hyväksytty","m6:endorse":"Puolivuotiskatsaus vahvistettu","m5:ok":null};
+      if (val==="cut") break;
+      if (k==="m4" && val==="activate"){ delete S.p5.d.m5; S.hist=S.hist.filter(h=>h.key!=="p5m5"); }
+      if (T[v]) logDecision("p5"+k, T[v], k==="m6"?"Hallitus":"Toimitusjohtaja");
+      if (v==="m2:flex") addPlan("r5","rule","Hintajousto 4 % käytössä");
+      if (v==="m4:activate"||v==="m5:activate") addPlan("x5","act","Varasuunnitelma 1 käynnissä");
+      break;}
+    case "p5next": S.p5.month=Math.min(5,S.p5.month+1); S.p5.anim=true; break;
+    case "p5prev": S.p5.month=Math.max(0,S.p5.month-1); break;
+    case "p6": S.p6.choice=v; logDecision("p6",{line:"Siirtymä: Ruotsi linjaan",norway:"Norjan suunnittelu käynnistetään",both:"Ruotsi linjaan ja Norjan suunnittelu"}[v],"Hallitus"); break;
+  }
+  render();
+  if (a==="p5next"||a==="p5prev") window.scrollTo({top:0,behavior:"smooth"});
+});
+
+render();
+})();
+</script>
+</body>
+</html>

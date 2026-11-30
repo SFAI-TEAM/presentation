@@ -1,0 +1,1304 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HORIZON-konstellaatio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+/* Single dark theme by design: the constellation is a night-sky map.
+   Layout: wide screens = status | map + timeline | event feed. Narrow = map, feed, status stacked. */
+:root{
+  color-scheme:dark;
+  --bg:#060914; --panel:#0B1124; --panel-2:#111933; --panel-3:#18213F; --line:#1F2946; --line-2:#2D3962;
+  --ink:#E7EAF4; --ink-2:#C3CADF; --muted:#94A0BF; --faint:#66708F;
+  --gold:#F2C14E; --gold-2:#D9B45A; --violet:#B39CF0; --fuchsia:#E879F9;
+  --ok:#22C55E; --warn:#FACC15; --bad:#F05252;
+  --rag-ok:#16A34A; --rag-move:#FACC15; --red-1:#C98282; --red-2:#F04848; --red-3:#FF1A1A;
+  --display:"Montserrat",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --gl:max(16px,env(safe-area-inset-left,0px)); --gr:max(16px,env(safe-area-inset-right,0px));
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="light"]){color-scheme:dark}}
+:root[data-theme="light"]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.5}
+body{min-height:100dvh;display:flex;flex-direction:column}
+h1,h2,h3,h4{font-family:var(--display);margin:0;line-height:1.25;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* header */
+.top{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:10px var(--gr) 10px var(--gl);padding-top:max(10px,env(safe-area-inset-top,0px));border-bottom:1px solid var(--line);background:#070B18}
+.brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.brand b{font-family:var(--display);font-weight:800;font-size:17px;letter-spacing:.03em;white-space:nowrap}
+.brand b i{font-style:normal;color:var(--gold)}
+.brand span{color:var(--muted);font-size:12.5px}
+.ctx{color:var(--muted);font-size:12.5px}
+.ctx em{font-style:normal;color:var(--gold-2)}
+.tlink{margin-left:auto;color:#DCE1F2;text-decoration:none;border:1px solid var(--line-2);border-radius:999px;padding:4px 12px;font-size:12.5px;white-space:nowrap}
+.tlink:hover{border-color:var(--gold-2)}
+
+/* app grid */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:268px minmax(0,1fr) 372px}
+.left,.right{overflow:auto;min-height:0;background:var(--panel);scrollbar-width:thin;scrollbar-color:#2D3962 transparent}
+.left{border-right:1px solid var(--line);padding:14px}
+.right{border-left:1px solid var(--line);padding:14px 14px 24px}
+.mapcol{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mapwrap{position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 46%,#101A3A 0%,#090E20 52%,#04060D 100%)}
+#cv{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#cv:active{cursor:grabbing}
+@media (min-width:1180px){body{height:100dvh;overflow:hidden}}
+@media (max-width:1179.98px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .mapcol{order:1}
+  .right{order:2;border-left:0;border-top:1px solid var(--line);padding-left:var(--gl);padding-right:var(--gr);overflow:visible}
+  .left{order:3;border-right:0;border-top:1px solid var(--line);padding-left:var(--gl);padding-right:var(--gr);overflow:visible;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;align-items:start}
+  .left .card{margin:0}
+  .mapwrap{flex:none;height:clamp(440px,70vh,720px)}
+}
+
+/* left panel */
+.card{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:12px}
+.card h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:8px}
+.kdate{font-family:var(--display);font-weight:700;font-size:15px}
+.klive{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(92,201,143,.6);animation:pulse 2s infinite}
+.paused .dot{animation:none;background:var(--faint)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(92,201,143,.55)}70%{box-shadow:0 0 0 8px rgba(92,201,143,0)}100%{box-shadow:0 0 0 0 rgba(92,201,143,0)}}
+.big{display:flex;align-items:baseline;gap:8px;margin-top:8px}
+.big b{font-family:var(--display);font-size:34px;font-weight:800;line-height:1}
+.big span{color:var(--muted);font-size:12.5px;line-height:1.3}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;margin-top:6px}
+.p-ok{background:rgba(92,201,143,.14);color:var(--ok)}
+.p-warn{background:rgba(229,176,79,.15);color:var(--warn)}
+.p-bad{background:rgba(238,128,128,.15);color:var(--bad)}
+.gsub{font-size:12px;color:var(--ink-2);margin-top:6px}
+.spark{display:block;width:100%;height:74px;margin-top:8px}
+.spark-l{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:-2px}
+.stats{margin:10px 0 0;display:grid;gap:6px}
+.stats div{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;border-top:1px solid var(--line);padding-top:6px}
+.stats dt{color:var(--muted)}
+.stats dd{margin:0;text-align:right;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.lg{display:flex;align-items:center;gap:8px;width:100%;padding:3px 4px;border-radius:6px;font-size:12.5px;text-align:left}
+.lg:hover{background:var(--panel-3)}
+.lg svg{width:15px;height:15px;flex:none}
+.lg span{flex:1}
+.lg em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.lg[aria-pressed="false"]{opacity:.38}
+.lg[aria-pressed="false"] span{text-decoration:line-through}
+.lgnote{font-size:11.5px;color:var(--faint);margin-top:6px}
+.sts{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:12px;color:var(--ink-2)}
+.sts span{display:flex;align-items:center;gap:7px}
+.rag{display:grid;gap:8px;font-size:12.5px;color:var(--ink-2)}
+.rag div{display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;align-items:start}
+.rag b{color:var(--ink);font-weight:600;display:block}
+.sw{width:14px;height:14px;border-radius:50%;flex:none;margin-top:2px;display:grid;place-items:center;font-size:10px;font-weight:700;line-height:1;color:#0B1022}
+.sw.g{background:var(--rag-ok);box-shadow:0 0 8px rgba(22,163,74,.6)}
+.sw.y{background:var(--rag-move);box-shadow:0 0 8px rgba(250,204,21,.45)}
+.sw.r{background:var(--red-3);box-shadow:0 0 10px rgba(255,26,26,.7)}
+.sw.hollow{background:rgba(22,163,74,.22);border:1.5px solid var(--rag-ok)}
+.sw.dash{background:rgba(22,163,74,.22);border:1.5px dashed var(--rag-ok)}
+.sw.halo{background:var(--rag-move);box-shadow:0 0 0 3px rgba(253,230,138,.55)}
+.redscale{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:11px;color:var(--faint);margin:8px 0 0 23px}
+.redscale i{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--red-1),var(--red-2),var(--red-3));box-shadow:0 0 10px rgba(255,26,26,.35)}
+.marks{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:12px;color:var(--ink-2);margin-top:6px}
+.marks span{display:flex;align-items:center;gap:7px}
+.marks .sw{margin-top:0}
+.rules{margin:0;padding-left:17px;font-size:12.5px;color:var(--ink-2);display:grid;gap:5px}
+.fictnote{font-size:11.5px;color:var(--faint);margin:4px 2px 0}
+
+/* map overlays */
+.mtools{position:absolute;top:12px;right:12px;display:flex;gap:6px;align-items:center;z-index:3}
+.mtools button,.search{height:32px;border-radius:8px;background:rgba(13,19,38,.88);border:1px solid var(--line-2);color:var(--ink)}
+.mtools button{width:32px;font-size:17px;line-height:1}
+.mtools button.fit{width:auto;padding:0 10px;font-size:12px}
+.mtools button:hover{border-color:var(--gold-2)}
+.search{padding:0 10px;width:200px;font:inherit;font-size:12.5px}
+.search::placeholder{color:var(--faint)}
+.mbadge{position:absolute;top:12px;left:12px;z-index:3;display:none;align-items:center;gap:8px;background:rgba(13,19,38,.88);border:1px solid var(--line-2);border-radius:10px;padding:5px 10px;font-size:12px}
+.mbadge b{font-family:var(--display);font-size:16px}
+@media (max-width:1179.98px){.mbadge{display:flex}}
+@media (max-width:640px){.search{display:none}.mbadge{gap:6px;padding:4px 8px}.mbadge b{font-size:14px}.mbadge .pill{font-size:11px;padding:1px 7px}.mre{display:none}}
+.mre{color:var(--muted)}
+.banner{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100% - 24px);background:rgba(43,33,8,.95);border:1px solid var(--gold);color:#FCEFC7;border-radius:12px;padding:8px 12px;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.banner b{color:var(--gold)}
+.banner button{background:var(--gold);color:#140F02;border-radius:999px;padding:3px 12px;font-weight:600;font-size:12.5px}
+.banner.shake{animation:shake .45s}
+@keyframes shake{20%{transform:translateX(calc(-50% - 6px))}40%{transform:translateX(calc(-50% + 6px))}60%{transform:translateX(calc(-50% - 4px))}80%{transform:translateX(calc(-50% + 3px))}}
+.toast{position:absolute;bottom:14px;left:50%;transform:translate(-50%,8px);opacity:0;z-index:3;pointer-events:none;width:max-content;max-width:calc(100% - 24px);background:rgba(36,26,78,.94);border:1px solid #6E5BC0;color:#ECE6FF;border-radius:999px;padding:6px 14px;font-size:12.5px;transition:opacity .25s,transform .25s;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.gold{background:rgba(43,33,8,.95);border-color:var(--gold);color:#FCEFC7}
+.hint{position:absolute;left:12px;bottom:12px;z-index:3;width:min(360px,calc(100% - 24px));background:rgba(11,16,33,.94);border:1px solid var(--line-2);border-radius:14px;padding:14px 15px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.hint h2{font-size:15px;margin-bottom:6px}
+.hint p{font-size:12.5px;color:var(--ink-2);margin-bottom:6px}
+.hint .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{border-radius:999px;padding:6px 14px;font-weight:600;font-size:12.5px;border:1px solid var(--line-2)}
+.btn.pri{background:var(--gold);color:#140F02;border-color:var(--gold)}
+.btn:hover{border-color:var(--gold-2)}
+.tip{position:absolute;z-index:5;pointer-events:none;max-width:260px;background:rgba(9,13,28,.96);border:1px solid var(--line-2);border-radius:9px;padding:7px 10px;font-size:12px;opacity:0;transition:opacity .12s}
+.tip b{display:block;font-size:12.5px;color:var(--ink)}
+.tip span{display:block;color:var(--muted)}
+.tip.show{opacity:1}
+.detail{position:absolute;top:56px;right:12px;bottom:12px;z-index:4;width:min(360px,calc(100% - 24px));overflow:auto;background:rgba(10,15,31,.97);border:1px solid var(--line-2);border-radius:14px;padding:14px 15px 16px;box-shadow:0 20px 60px rgba(0,0,0,.55);scrollbar-width:thin}
+@media (max-width:640px){.detail{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:72%}}
+.dhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-right:30px}
+.dtype{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.dstat{font-size:11.5px;border-radius:999px;padding:0 8px;border:1px solid var(--sc,#3A4570);color:var(--sc,#C3CADF)}
+.x{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:8px;font-size:18px;color:var(--muted)}
+.x:hover{background:var(--panel-3);color:var(--ink)}
+.detail h3{font-size:16px;margin:6px 0 6px}
+.ddesc{font-size:13px;color:var(--ink-2)}
+.dnow{margin-top:10px;border-left:3px solid var(--sc,#3A4570);background:rgba(255,255,255,.03);padding:7px 10px;border-radius:0 8px 8px 0;font-size:12.5px}
+.dnow b{color:var(--ink)}
+.facts{margin:10px 0 0;display:grid;gap:4px}
+.facts div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;font-size:12.5px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0}
+.dsec{margin-top:12px}
+.dsec h4{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.warnnote{margin-top:10px;font-size:12px;color:#CFE0FF;background:rgba(147,197,253,.08);border:1px solid rgba(147,197,253,.25);border-radius:8px;padding:6px 9px}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12.5px}
+.hist li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px}
+.hist li span:first-child{color:var(--muted)}
+.obs{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px;font-size:12px;color:var(--ink-2)}
+.obs li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px}
+.obs li span:first-child,.obs li em{color:var(--faint);font-style:normal}
+.dbtn{margin-top:14px;width:100%}
+.endcard{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:rgba(4,6,13,.55);padding:16px}
+.endcard>div{width:min(440px,100%);background:rgba(11,16,33,.97);border:1px solid var(--gold-2);border-radius:16px;padding:18px}
+.endcard h2{font-size:18px;margin-bottom:8px}
+.endcard ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2);display:grid;gap:4px}
+
+/* timeline */
+.timebar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);background:#080D1E}
+@media (max-width:1179.98px){.timebar{padding-left:var(--gl);padding-right:var(--gr)}}
+.play{width:40px;height:40px;border-radius:50%;background:var(--gold);color:#140F02;display:grid;place-items:center;flex:none}
+.play svg{width:16px;height:16px}
+.tdate{min-width:118px}
+.tdate b{display:block;font-family:var(--display);font-size:14px}
+.tdate span{display:block;font-size:11.5px;color:var(--muted)}
+.slider{flex:1 1 200px;position:relative;height:44px;min-width:0}
+.slider input{position:absolute;left:0;right:0;top:12px;height:20px;width:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+.slider input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--p,0%),#26304F var(--p,0%))}
+.slider input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--gold);margin-top:-7px;box-shadow:0 0 0 4px rgba(242,193,78,.18)}
+.slider input::-moz-range-track{height:4px;border-radius:2px;background:#26304F}
+.slider input::-moz-range-progress{height:4px;border-radius:2px;background:var(--gold)}
+.slider input::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--gold)}
+.ticks,.months{position:absolute;left:9px;right:9px;pointer-events:none}
+.ticks{top:2px;height:9px}
+.tick{position:absolute;top:1px;width:2px;height:8px;margin-left:-1px;border-radius:1px;background:var(--tc)}
+.tick.dec{width:7px;height:7px;margin-left:-3.5px;top:1px;transform:rotate(45deg);background:var(--gold)}
+.months{bottom:0;height:12px;font-size:10px;color:var(--faint)}
+.months span{position:absolute;top:0;padding-left:3px;border-left:1px solid #26304F;line-height:12px}
+.seg{display:flex;border:1px solid var(--line-2);border-radius:999px;overflow:hidden;flex:none}
+.seg button{padding:5px 10px;font-size:12px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--panel-3);color:var(--ink)}
+.reset{border:1px solid var(--line-2);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--ink-2);flex:none}
+.reset:hover{border-color:var(--gold-2)}
+@media (max-width:640px){.slider{order:5;flex-basis:100%}.tdate{flex:1;min-width:0}.reset{order:3}.seg{order:6;margin:0 auto}}
+
+/* feed */
+.right h2{font-size:15px}
+.rsub{color:var(--muted);font-size:12px;margin:3px 0 10px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filters button{border:1px solid var(--line-2);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--ink-2)}
+.filters button em{font-style:normal;color:var(--faint);margin-left:3px}
+.filters button[aria-pressed="true"]{background:var(--ink);color:#0B0F1F;border-color:var(--ink)}
+.filters button[aria-pressed="true"] em{color:#4A5270}
+.ev{position:relative;border:1px solid var(--line);border-left:3px solid var(--tc);background:var(--panel-2);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;transition:background .2s,border-color .2s}
+.ev:hover,.ev.hov{background:var(--panel-3)}
+.ev.low{background:transparent}
+.ev.low h4{font-weight:500;color:var(--ink-2)}
+.ev.pending{border-color:var(--gold);border-left-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset,0 0 24px rgba(242,193,78,.12)}
+.ev.flash{animation:flash 1.4s}
+@keyframes flash{0%{background:#2A2450}100%{background:var(--panel-2)}}
+.evh{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.tag{color:var(--tc);border:1px solid color-mix(in srgb,var(--tc) 45%,transparent);border-radius:999px;padding:0 7px;font-weight:600;font-size:11px}
+.crit{color:#FCA5A5;font-size:11px;font-weight:600}
+.crit::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#EF4444;margin-right:4px;vertical-align:1px}
+.wait{color:var(--gold);font-weight:700;font-size:11px}
+.ev h4{font-family:var(--body);font-weight:600;font-size:13.5px;margin:4px 0 3px;color:var(--ink);line-height:1.35}
+.ev p{font-size:12.5px;color:#B4BCD4}
+.delta{margin-top:6px;font-size:12px;color:#D4CAFF}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line-2);border-radius:999px;padding:1px 8px 1px 6px;font-size:11.5px;color:var(--ink-2);background:rgba(255,255,255,.02);max-width:100%}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+.chip small{color:var(--faint);font-size:11px}
+.chip:hover{border-color:var(--c);color:var(--ink)}
+.who{font-size:12px;color:var(--gold-2);margin-top:8px}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line-2);border-radius:9px;padding:8px 10px;margin-top:6px;background:#0D1430}
+.opt:hover{border-color:var(--gold);background:#141C3C}
+.opt b{display:block;font-size:13px}
+.opt span{display:block;font-size:12px;color:var(--muted)}
+.opt.blocked{cursor:not-allowed;border-style:dashed;opacity:.62}
+.opt.blocked:hover{border-color:var(--line-2);background:#0D1430}
+.opt.blocked b::after{content:" · ei valtuutta";font-weight:500;color:var(--bad);font-size:12px}
+.chosen{margin-top:8px;font-size:12.5px;color:var(--gold);font-weight:600}
+.rerun{margin-top:6px;border:1px solid #463A82;background:rgba(80,60,160,.14);border-radius:8px;padding:7px 10px;font-size:12px;color:#DCD3FF}
+.rerun ul{margin:3px 0 0;padding-left:16px}
+.empty{color:var(--faint);font-size:12.5px;padding:8px 2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>SFAi <i>HORIZON</i></b><span>elävä suunnitelma · leikkikenttä</span></div>
+  <div class="ctx">Lumora Oy laajentuu Ruotsiin · <em>keksitty esimerkki</em></div>
+  <a class="tlink" href="https://claude.ai/artifact/LPY8V3wDqENXz4eJmcfRkC" target="_blank" rel="noopener">Koko STRATMAP-prosessi ↗</a>
+</header>
+
+<main class="app">
+  <aside class="left" id="left" aria-label="Suunnitelman tila">
+    <section class="card" id="nowcard">
+      <div class="klive"><span class="dot"></span><span id="livetxt">HORIZON seuraa · pysäytetty</span></div>
+      <div class="kdate tnum" id="ldate"></div>
+      <div class="big"><b class="tnum" id="gf">100 %</b><span>tavoitetilan<br>ennuste</span></div>
+      <span class="pill p-ok" id="gpill">Etenee suunnitellusti</span>
+      <p class="gsub tnum" id="gsub"></p>
+      <svg class="spark" id="spark" viewBox="0 0 240 74" preserveAspectRatio="none" aria-label="Tavoitetilan ennuste päivittäin"></svg>
+      <div class="spark-l"><span>1.1.</span><span>ennuste päivittäin</span><span>30.6.</span></div>
+      <dl class="stats">
+        <div><dt>Luottamus</dt><dd id="sconf">korkea</dd></div>
+        <div><dt>Päivittäisiä tarkistuksia</dt><dd class="tnum" id="schk">0</dd></div>
+        <div><dt>Uudelleenlaskentoja</dt><dd class="tnum" id="sre">0</dd></div>
+        <div><dt>Viimeksi laskettu</dt><dd id="slast">–</dd></div>
+        <div><dt>Havaintoja 30 pv</dt><dd class="tnum" id="sobs">0</dd></div>
+        <div><dt>Odottaa päätöstä</dt><dd id="spend">–</dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <h3>Suunnitelman osat</h3>
+      <div id="legend"></div>
+      <p class="lgnote">Muoto kertoo, mikä piste on. Klikkaa ryhmää piilottaaksesi tai näyttääksesi sen. Viivat kulkevat kohti tavoitetilaa.</p>
+    </section>
+    <section class="card">
+      <h3>Väri kertoo tilan</h3>
+      <div class="rag">
+        <div><i class="sw g"></i><span><b>Syvä vihreä</b>Kunnossa.</span></div>
+        <div><i class="sw y"></i><span><b>Keltainen</b>Kunnossa, mutta liikkeessä: heikkenee, lähestyy rajaa, tieto puuttuu tai päätös muutti suuntaa.</span></div>
+        <div><i class="sw r"></i><span><b>Punainen</b>Riski tai uhka. Mitä kirkkaampi punainen, sitä vakavampi.</span></div>
+      </div>
+      <div class="redscale"><span>lievä</span><i></i><span>vakava</span></div>
+      <div class="marks">
+        <span><i class="sw g">✓</i>Tehty</span>
+        <span><i class="sw y">?</i>Tieto puuttuu</span>
+        <span><i class="sw hollow"></i>Ei vielä alkanut</span>
+        <span><i class="sw dash"></i>Valmiustilassa</span>
+        <span><i class="sw halo"></i>Lähellä rajaa tai odottaa päätöstä</span>
+      </div>
+    </section>
+    <section class="card">
+      <h3>Rajat, jotka pysyvät</h3>
+      <ul class="rules">
+        <li>HORIZON laskee ennusteen ja päivitysehdotuksen itse.</li>
+        <li>Hyväksytty suunnitelma muuttuu vain valtuutetulla päätöksellä.</li>
+        <li>Hälytys tai täyttynyt laukaisuehto ei ole lupa.</li>
+        <li>Tehty ei ole sama kuin saavutettu.</li>
+        <li>Puuttuva tieto on epävarmuutta, ei epäonnistumista.</li>
+      </ul>
+    </section>
+    <p class="fictnote">Lumora Oy, Svealux AB, Nordljus ja kaikki luvut ovat keksittyjä.</p>
+  </aside>
+
+  <section class="mapcol" aria-label="Suunnitelma konstellaationa">
+    <div class="mapwrap" id="mapwrap">
+      <canvas id="cv" role="img" aria-label="Lumoran suunnitelma konstellaationa: tavoitetila keskellä, tavoitteet, ehdot, vaikutukset, toimenpiteet ja ulkoiset toimijat kehinä sen ympärillä. Käytä hakukenttää tai tapahtumalistaa pisteiden avaamiseen."></canvas>
+      <div class="mbadge" id="mbadge"></div>
+      <div class="mtools">
+        <input class="search" id="search" list="nodelist" placeholder="Etsi pistettä…" aria-label="Etsi suunnitelman pistettä">
+        <datalist id="nodelist"></datalist>
+        <button id="zin" aria-label="Lähennä" title="Lähennä">+</button>
+        <button id="zout" aria-label="Loitonna" title="Loitonna">−</button>
+        <button id="zfit" class="fit" title="Näytä koko suunnitelma">Sovita</button>
+      </div>
+      <div class="banner" id="banner" hidden></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="hint" id="hint">
+        <h2>Suunnitelma tähtikarttana</h2>
+        <p>Keskellä on <b>tavoitetila</b>. Mitä lähempänä keskustaa piste on, sitä suoremmin se vaikuttaa tavoitteeseen. Viivat ovat riippuvuuksia. Pienet pisteet ovat <b>havaintoja</b>, joita HORIZON lukee joka päivä.</p>
+        <p><b style="color:#22C55E">Vihreä</b> on kunnossa, <b style="color:#FACC15">keltainen</b> liikkeessä ja <b style="color:#FF4D4D">punainen</b> riski tai uhka. Mitä kirkkaampi punainen, sitä vakavampi.</p>
+        <p>Zoomaa rullalla tai nipistämällä, vedä siirtääksesi ja klikkaa pistettä avataksesi sen.</p>
+        <div class="row"><button class="btn pri" id="hintplay">▶ Käynnistä aika</button><button class="btn" id="hintclose">Tutkin ensin</button></div>
+      </div>
+      <div class="tip" id="tip"></div>
+      <div class="detail" id="detail" hidden></div>
+      <div class="endcard" id="endcard" hidden></div>
+    </div>
+    <div class="timebar">
+      <button class="play" id="play" aria-label="Käynnistä aika"></button>
+      <div class="tdate"><b class="tnum" id="tdate"></b><span class="tnum" id="tday"></span></div>
+      <div class="slider">
+        <div class="ticks" id="ticks"></div>
+        <input type="range" id="rng" min="0" max="180" step="1" value="30" aria-label="Päivä tammi–kesäkuussa 2027">
+        <div class="months" id="months"></div>
+      </div>
+      <div class="seg" role="group" aria-label="Nopeus">
+        <button data-speed="2" aria-pressed="false" title="2 päivää sekunnissa">Hidas</button>
+        <button data-speed="6" aria-pressed="true" title="6 päivää sekunnissa">Normaali</button>
+        <button data-speed="16" aria-pressed="false" title="16 päivää sekunnissa">Nopea</button>
+      </div>
+      <button class="reset" id="reset" title="Palaa 31.1. ja tyhjennä päätökset">↺ Alusta</button>
+    </div>
+  </section>
+
+  <aside class="right" id="right" aria-label="Kriittiset tapahtumat ja päätökset">
+    <h2>Kriittiset tapahtumat ja päätökset</h2>
+    <p class="rsub">Uusin ylimpänä. Vie hiiri kortin päälle nähdäksesi, mihin se kartalla vaikuttaa.</p>
+    <div class="filters" id="filters">
+      <button data-f="all" aria-pressed="true">Kaikki<em></em></button>
+      <button data-f="dec" aria-pressed="false">Päätökset<em></em></button>
+      <button data-f="chg" aria-pressed="false">Muutokset<em></em></button>
+      <button data-f="act" aria-pressed="false">Toteumat<em></em></button>
+    </div>
+    <div id="feed"></div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+/* ===================== DATA: the approved plan as data ===================== */
+const TYPES = {
+  target:{n:"Tavoitetila",pl:"Tavoitetila",c:"#F2C14E",r:24},
+  goal:{n:"Tavoite",pl:"Tavoitteet",c:"#FB923C",r:13},
+  cond:{n:"Onnistumisen ehto",pl:"Onnistumisen ehdot",c:"#2DD4BF",r:10},
+  effect:{n:"Haluttu vaikutus",pl:"Halutut vaikutukset",c:"#D9F99D",r:10},
+  act:{n:"Toimenpide",pl:"Toimenpiteet",c:"#60A5FA",r:8.5},
+  asm:{n:"Oletus",pl:"Oletukset",c:"#A78BFA",r:8},
+  risk:{n:"Riski",pl:"Riskit",c:"#F87171",r:8},
+  opp:{n:"Mahdollisuus",pl:"Mahdollisuudet",c:"#4ADE80",r:8},
+  res:{n:"Resurssi",pl:"Resurssit",c:"#F472B6",r:8.5},
+  actor:{n:"Toimija",pl:"Ulkoiset toimijat",c:"#94A3B8",r:15},
+  alt:{n:"Varasuunnitelma",pl:"Varasuunnitelmat",c:"#E879F9",r:12},
+  dec:{n:"Päätös",pl:"Päätökset",c:"#F8FAFC",r:9}
+};
+const RING = {target:0,goal:110,dec:165,cond:200,alt:235,asm:255,effect:275,risk:305,opp:305,res:335,act:365,actor:480};
+const ST = {
+  ok:{n:"Kunnossa",c:null}, watch:{n:"Heikkenee",c:"#FBBF24"}, bad:{n:"Kriittinen",c:"#EF4444"},
+  unknown:{n:"Tieto puuttuu",c:"#94A3B8"}, done:{n:"Tehty",c:"#93C5FD"}, planned:{n:"Ei vielä alkanut",c:null},
+  dormant:{n:"Valmiustilassa",c:"#E879F9"}, approaching:{n:"Laukaisuehto lähestyy",c:"#FDE68A"},
+  triggered:{n:"Laukaisuehto täyttyi",c:"#FDE68A"}, active:{n:"Otettu käyttöön",c:"#E879F9"}
+};
+const INI = {act:"planned", alt:"dormant"};
+
+const N = [
+ {id:"T",ty:"target",a:0,l:"Tavoitetila 2028",t:"Vuoden 2028 lopussa Ruotsi tuo 1,5 M€ kannattavaa liikevaihtoa",d:"Koko suunnitelman päämäärä. Kaikki muut pisteet ovat olemassa siksi, että tämä toteutuisi. HORIZON laskee joka päivä, kuinka lähelle nykyinen suunnitelma vie.",f:[["Omistaja","Hallitus"],["Mittari","Ruotsin liikevaihto ja kate 2028"],["Hyväksytty","15.12.2026, hallitus"],["Toteutuslupa","2.1.2027, Keski-Ruotsi"]]},
+ {id:"O1",ty:"goal",a:-90,l:"15 julkista asiakasta",t:"Lumora on hyväksytty toimittaja 15 julkisessa kiinteistöorganisaatiossa",d:"Julkisessa hankinnassa myynti alkaa hyväksytyn toimittajan asemasta. Tämä tavoite kantaa suurimman osan liikevaihdosta.",f:[["Omistaja","Myyntijohtaja"],["Mittari","Hyväksytyt toimittajasopimukset"],["Tavoite","15 vuoden 2028 loppuun"],["Välitavoite","4 vuoden 2027 loppuun"]]},
+ {id:"O2",ty:"goal",a:30,l:"Kate ≥ 32 %",t:"Ruotsin myynnin kate vähintään 32 %",d:"Kasvu ei saa syödä kannattavuutta. Jokainen hinnoittelupäätös lasketaan tämän tavoitteen kautta.",f:[["Omistaja","Talousjohtaja"],["Mittari","Myyntikate, Ruotsi"],["Tavoite","vähintään 32 %"]]},
+ {id:"O3",ty:"goal",a:150,l:"Toimii ilman TJ:tä",t:"Ruotsin toiminta pyörii ilman toimitusjohtajan päivittäistä työtä",d:"Laajentuminen ei saa sitoa toimitusjohtajaa. Myyntijohtaja ottaa vastuun vuoden 2027 aikana.",f:[["Omistaja","Toimitusjohtaja"],["Mittari","TJ:n Ruotsi-tunnit kuukaudessa"],["Tavoite","alle 8 h/kk vuoden 2027 lopussa"]]},
+ {id:"C1",ty:"cond",a:-130,l:"≥ 4 tarjousta/kk",t:"Kumppani tekee vähintään 4 tarjousta kuukaudessa",d:"Ilman riittävää tarjousmäärää 15 asiakkaan tavoite ei ole mahdollinen. Sama mittari on varasuunnitelma 1:n laukaisuehto.",f:[["Omistaja","Myyntijohtaja"],["Mittari","Tarjoukset kuukaudessa"],["Lähde","Kumppanin raportti ja JAMES-loki"],["Laukaisuraja","alle 2/kk kahtena kuukautena → varasuunnitelma 1"]]},
+ {id:"C2",ty:"cond",a:-62,l:"Voitto-% ≥ 25",t:"Vähintään joka neljäs tarjous voittaa",d:"Tarjousmäärä ei riitä, jos tarjoukset eivät voita. Tämä kertoo, toimiiko hinnoittelu ja sisältö.",f:[["Omistaja","Myyntijohtaja"],["Mittari","Voitetut / ratkenneet kilpailut"],["Tavoite","vähintään 25 %"]]},
+ {id:"C3",ty:"cond",a:-8,l:"Toimitusvarmuus ≥ 95 %",t:"Toimitukset tulevat luvatusti vähintään 95 % ajasta",d:"Julkinen ostaja muistaa myöhästymiset. Huono toimitusvarmuus estää jatkosopimukset.",f:[["Omistaja","Tuotantopäällikkö"],["Mittari","Ajallaan toimitetut tilaukset"],["Tavoite","vähintään 95 %"]]},
+ {id:"C4",ty:"cond",a:165,l:"Kassa > 400 k€",t:"Lumoran kassa pysyy koko ajan yli 400 k€",d:"Rahoitusraja, joka rajasi jo strategian valintaa. Jokainen päätös lasketaan myös kassan kautta.",f:[["Omistaja","Talousjohtaja"],["Mittari","Kassaennuste 12 kk"],["Raja","400 k€"]]},
+ {id:"E1",ty:"effect",a:-118,l:"Ostajat kutsuvat Lumoran",t:"Ruotsalaiset ostajat tuntevat Lumoran ja kutsuvat sen kilpailuihin",d:"Haluttu muutos markkinassa. Toimenpiteet ovat keinoja saada tämä aikaan, eivät tavoite sinänsä.",f:[["Mittari","Kutsut kilpailuihin, ostajien yhteydenotot"],["Arvioi","Myyntijohtaja"]]},
+ {id:"E2",ty:"effect",a:-48,l:"Kilpailukykyiset tarjoukset",t:"Tarjoukset ovat hinnaltaan ja sisällöltään kilpailukykyisiä",d:"Haluttu vaikutus, joka riippuu sekä hinnoitteluoletuksesta että tarjousten laadusta.",f:[["Mittari","Voittoprosentti, hintaero voittajaan"],["Arvioi","Myyntijohtaja"]]},
+ {id:"E3",ty:"effect",a:22,l:"Toimitukset ajallaan",t:"Toimitukset tulevat luvatusti",d:"Haluttu vaikutus, joka syntyy rahtijärjestelyistä ja tehtaan kapasiteetista.",f:[["Mittari","Toimitusaika ja poikkeamat"],["Arvioi","Tuotantopäällikkö"]]},
+ {id:"A1",ty:"act",a:-150,l:"Kumppanisopimus",t:"Kumppanisopimus Svealux AB:n kanssa yksinoikeudella",d:"Valitun strategian ydin: myynti Ruotsissa kumppanin kautta.",f:[["Vastuu","Toimitusjohtaja"],["Aikataulu","Q1 2027"],["Budjetti","20 k€"]]},
+ {id:"A2",ty:"act",a:-40,ini:"ok",l:"Tarjouspohjat (JAMES)",t:"Ruotsinkieliset tarjoukset: JAMES valmistelee, ihminen hyväksyy",d:"JAMES saa valmistella ja kääntää tarjouksia. Se ei lähetä eikä allekirjoita mitään: myyntijohtaja hyväksyy jokaisen.",f:[["Vastuu","Myyntijohtaja"],["Aikataulu","jatkuva"],["JAMESin valtuus","valmistella, ei lähettää"]]},
+ {id:"A3",ty:"act",a:-138,l:"Messut Göteborgissa",t:"Valaistusmessut Göteborgissa (toukokuu)",d:"Tapa tavata julkisia ostajia kerralla. Onnistuminen mitataan kutsuista kilpailuihin, ei tapaamisten määrästä.",f:[["Vastuu","Markkinointipäällikkö"],["Aikataulu","toukokuu 2027"],["Budjetti","45 k€"]]},
+ {id:"A4",ty:"act",a:30,l:"Toinen rahtipäivä",t:"Kaksi rahtilähtöä viikossa",d:"Puolittaa pahimman toimitusviiveen.",f:[["Vastuu","Tuotantopäällikkö"],["Aikataulu","Q1 2027"],["Kustannus","+18 k€/v"]]},
+ {id:"A5",ty:"act",a:-160,l:"Kumppanin koulutus",t:"Kumppanin myyjien tuotekoulutus",d:"Kumppanin myyjien pitää osata kertoa, miksi Lumora on erilainen.",f:[["Vastuu","Myyntijohtaja"],["Aikataulu","maaliskuu 2027"]]},
+ {id:"A6",ty:"act",a:-100,l:"Referenssikohde",t:"Ensimmäinen referenssikohde Ruotsissa",d:"Ostajat haluavat nähdä toimivan kohteen omassa maassaan.",f:[["Vastuu","Myyntijohtaja"],["Aikataulu","H1 2027"]]},
+ {id:"A7",ty:"act",a:-172,sp:1,l:"Oma myyjä: rekrytointi",t:"Oman ruotsinkielisen myyjän rekrytointi (varasuunnitelma 1)",d:"Tuli toteutukseen vasta päätöksellä. Sitä ennen se odotti valmiina varasuunnitelmassa.",f:[["Vastuu","Myyntijohtaja"],["Kustannus","90 k€/v"],["Valtuutus","Toimitusjohtajan päätös"]]},
+ {id:"S1",ty:"asm",a:-25,l:"Hintapreemio 5 %",t:"Oletus: ostajat maksavat suomalaisesta laadusta 5 % enemmän",d:"Hinnoittelun pohja. Jos se pettää, sekä voittoprosentti että kate ovat vaarassa.",f:[["Lähde","9 viime kilpailun analyysi (2026)"],["Varmuus","keskitaso"],["Tarkistetaan","jokaisesta kilpailijan hintamuutoksesta"]]},
+ {id:"S2",ty:"asm",a:-145,l:"Yksi kumppani riittää",t:"Oletus: yksi kumppani riittää kattamaan Keski-Ruotsin",d:"Jos kumppanin kapasiteetti ei riitä, tarjousmäärä jää liian pieneksi.",f:[["Varmuus","keskitaso"],["Tarkistetaan","kuukausittain tarjousmäärästä"]]},
+ {id:"S3",ty:"asm",a:-85,l:"Markkina 180 M€/v",t:"Oletus: julkisen valaistuksen uusimismarkkina on noin 180 M€ vuodessa",d:"Markkinan koko määrää, kuinka monta kilpailua on ylipäätään tarjolla.",f:[["Lähde","Markkinatilastot ja hankintailmoitukset"],["Varmuus","korkea"]]},
+ {id:"S4",ty:"asm",a:5,l:"CE-merkintä riittää",t:"Oletus: CE-merkintä riittää, eikä Ruotsi vaadi lisäsertifiointia",d:"Jos lisäsertifiointia vaaditaan, toimitukset viivästyvät kuukausia.",f:[["Lähde","EU-ohjeistus, ruotsalainen konsultti"],["Varmuus","korkea"]]},
+ {id:"R1",ty:"risk",a:-55,l:"Hintakilpailu",t:"Riski: kilpailija laskee hintoja",d:"Uhkaa tarjousten kilpailukykyä ja katetta.",f:[["Arvio suunnitellessa","todennäköisyys keskitaso, vaikutus suuri"],["Omistaja","Myyntijohtaja"],["Väri","punaisen kirkkaus kertoo vakavuuden nyt"]]},
+ {id:"R2",ty:"risk",a:-128,l:"Kumppanin myynti hiipuu",t:"Riski: kumppanin myynti hiipuu tai avainhenkilö puuttuu",d:"Kumppanimallin suurin heikkous: Lumora ei itse ohjaa myyjien aikaa.",f:[["Arvio suunnitellessa","todennäköisyys keskitaso, vaikutus suuri"],["Varautuminen","Varasuunnitelma 1"],["Väri","punaisen kirkkaus kertoo vakavuuden nyt"]]},
+ {id:"R3",ty:"risk",a:40,ini:"watch",l:"Rahtiviiveet",t:"Riski: viikoittainen rahti myöhästyttää toimituksia",d:"Yksi rahtilähtö viikossa tarkoittaa jopa viikon lisäviivettä.",f:[["Arvio suunnitellessa","todennäköisyys korkea ennen toista rahtilähtöä, vaikutus keskitaso"],["Väri","punaisen kirkkaus kertoo vakavuuden nyt"]]},
+ {id:"P1",ty:"opp",a:-112,l:"Messujen ostajat",t:"Mahdollisuus: Göteborgin messuille tulee tavallista enemmän julkisia ostajia",d:"Jos ostajia tulee paljon, messut tuottavat enemmän kutsuja kilpailuihin.",f:[["Seurataan","Messujärjestäjän ilmoittautumistiedot"]]},
+ {id:"P2",ty:"opp",a:-75,sp:1,l:"Tukholman koulut 1,2 M€",t:"Mahdollisuus: Tukholman kaupungin koulujen valaistushankinta, 1,2 M€",d:"HORIZON löysi tämän hankintailmoituksista ja kytki sen tavoitteeseen. Se ei ollut alkuperäisessä suunnitelmassa.",f:[["Löytyi","12.1.2027"],["Arvo","1,2 M€"],["Tarjousluonnos","JAMES valmisteli, myyntijohtaja päättää"]]},
+ {id:"H1",ty:"res",a:135,l:"Myyntijohtaja",t:"Resurssi: myyntijohtajan aika (40 % Ruotsille)",d:"Pullonkaula: myyntijohtaja hyväksyy tarjoukset ja ottaa Ruotsin vastuun toimitusjohtajalta.",f:[["Varattu","40 % työajasta"]]},
+ {id:"H2",ty:"res",a:-142,l:"Kumppanin myyjä",t:"Resurssi: kumppanin julkisen sektorin myyjä",d:"Kumppanin yksi myyjä tekee suurimman osan tarjouksista. Siksi hänen poissaolonsa näkyy suoraan ehdossa.",f:[["Organisaatio","Svealux AB"],["Varattu","60 % työajasta Lumoralle"]]},
+ {id:"H3",ty:"res",a:55,l:"Tehtaan kapasiteetti",t:"Resurssi: Jyväskylän tehtaan kapasiteetti",d:"Ruotsin kasvu vaatii noin 12 % lisää tuotantoa vuoteen 2028 mennessä.",f:[["Käyttöaste","noin 75–80 %"]]},
+ {id:"H4",ty:"res",a:175,l:"Budjetti 350 k€",t:"Resurssi: Ruotsin laajentumisen budjetti 350 k€ (2027)",d:"Hallituksen hyväksymä raami. Toimitusjohtaja voi päättää alle 300 k€:n muutoksista.",f:[["Hyväksynyt","Hallitus"],["TJ:n valtuus","alle 300 k€"]]},
+ {id:"H5",ty:"res",a:-168,sp:1,l:"Oma myyjä",t:"Resurssi: oma ruotsinkielinen myyjä",d:"Uusi resurssi varasuunnitelma 1:n kautta. Vähentää riippuvuutta kumppanin yhdestä myyjästä.",f:[["Aloitti","31.5.2027"],["Kustannus","90 k€/v"]]},
+ {id:"X1",ty:"actor",a:-150,ab:"SV",l:"Svealux AB",t:"Svealux AB, jälleenmyyntikumppani",d:"Lumoran kumppani Keski-Ruotsissa. Sen raportit ja myyjät ovat suunnitelman tärkein ulkoinen tietolähde.",f:[["Rooli","Jälleenmyyjä, yksinoikeus"],["Raportoi","kuukausittain"]]},
+ {id:"X2",ty:"actor",a:-45,ab:"NL",threat:1,l:"Nordljus",t:"Nordljus, pääkilpailija",d:"HORIZON seuraa kilpailijan hintoja, voittoja ja rekrytointeja julkisista lähteistä.",f:[["Rooli","Kilpailija"],["Seuranta","hinnastot, hankintapäätökset"]]},
+ {id:"X3",ty:"actor",a:-95,ab:"KH",l:"Kuntien hankinnat",t:"Ruotsin kunnat ja kiinteistöyhtiöt, ostajat",d:"Ostajien hankintailmoitukset ovat HORIZONin suurin havaintovirta: uusia tulee joka päivä.",f:[["Rooli","Asiakkaat"],["Seuranta","hankintailmoitukset päivittäin"]]},
+ {id:"X4",ty:"actor",a:35,ab:"RK",l:"Rahtikumppani",t:"Rahtikumppani",d:"Kuljettaa toimitukset Jyväskylästä Ruotsiin.",f:[["Rooli","Logistiikka"],["Seuranta","jokainen lähtö"]]},
+ {id:"V1",ty:"alt",a:-160,l:"Varasuunnitelma 1",t:"Varasuunnitelma 1: oma ruotsinkielinen myyjä",d:"Valmisteltiin jo suunnitteluvaiheessa stressitestin löydöksestä. HORIZON seuraa laukaisuehtoa joka päivä, mutta käyttöönotosta päättää ihminen.",f:[["Laukaisuehto","Kumppanin tarjouksia alle 2/kk kahtena kuukautena peräkkäin"],["Toimenpide","Oma myyjä valmiilla rekrytointipaketilla"],["Kustannus","90 k€/v"],["Päättää","Toimitusjohtaja (alle 300 k€)"],["Valmius","Rekrytointipaketti valmis, tuoreus tarkistetaan kuukausittain"]]},
+ {id:"V2",ty:"alt",a:105,l:"Varasuunnitelma 2: Norja",t:"Varasuunnitelma 2: jatkopolku Norjaan",d:"Jatkopolku onnistumisen varalle. Se on valmiustilassa koko tämän puolivuotiskauden.",f:[["Laukaisuehto","Ruotsin tilauskanta ylittää 1 M€ vuoden 2028 Q2:lla"],["Toimenpide","Norjan laajennuksen suunnittelu"],["Päättää","Hallitus"]]},
+ {id:"D1",ty:"dec",a:-30,sp:1,l:"Päätös: hinnoittelu",t:"Päätös: hinnoittelu",d:"Toimitusjohtajan päätös HORIZONin ehdotuksesta. Päätös laski suunnitelman uudelleen."},
+ {id:"D2",ty:"dec",a:-176,sp:1,l:"Päätös: varasuunnitelma 1",t:"Päätös: varasuunnitelma 1",d:"Toimitusjohtajan päätös varasuunnitelman käyttöönotosta. Päätös laski suunnitelman uudelleen."},
+ {id:"D3",ty:"dec",a:90,sp:1,l:"Päätös: katsaus",t:"Päätös: puolivuotiskatsaus",d:"Hallituksen päätös puolivuotiskatsauksesta. HORIZON ei hyväksy omaa arviotaan."}
+];
+const EDGES = [
+ ["A1","E1","cause"],["A3","E1","cause"],["A5","E1","cause"],["A6","E1","cause"],["A2","E2","cause"],["A4","E3","cause"],
+ ["E1","C1","cause"],["E1","C2","cause"],["E2","C2","cause"],["E3","C3","cause"],
+ ["C1","O1","cause"],["C2","O1","cause"],["C3","O1","cause"],["C2","O2","cause"],["C3","O2","cause"],
+ ["O1","T","cause"],["O2","T","cause"],["O3","T","cause"],["C4","T","cause"],
+ ["H3","E3","support"],["H2","C1","support"],["H4","C4","support"],["H1","O3","support"],["H1","A2","support"],["H4","A1","support"],["H4","A3","support"],["H2","A5","support"],["H5","C1","support"],
+ ["S1","E2","support"],["S1","O2","support"],["S2","C1","support"],["S3","O1","support"],["S4","C3","support"],
+ ["R1","E2","threat"],["R2","C1","threat"],["R3","C3","threat"],
+ ["P1","A3","opp"],["P2","O1","opp"],
+ ["X1","A1","actor"],["X1","H2","actor"],["X1","R2","actor"],["X2","S1","actor"],["X2","R1","actor"],["X3","P2","actor"],["X3","E1","actor"],["X4","A4","actor"],["X4","R3","actor"],
+ ["C1","V1","trigger"],["O1","V2","trigger"],["V1","A7","alt"],["A7","H5","cause"],["V2","T","alt"],
+ ["D1","E2","decide"],["D2","V1","decide"],["D3","T","decide"]
+];
+const EKC = {threat:"#F87171",opp:"#4ADE80",actor:"#94A3B8",trigger:"#E879F9",alt:"#E879F9",decide:"#F8FAFC"};
+const VERB = {cause:"johtaa",support:"tukee",threat:"uhkaa",opp:"avaa",actor:"vaikuttaa",trigger:"laukaisee",alt:"vie kohti",decide:"muutti"};
+
+const TAGC = {"Signaali":"#FBBF24","Toteuma":"#7DD3FC","Tieto puuttuu":"#94A3B8","Uudelleenlaskenta":"#B39CF0","Ehdotus":"#E879F9","Katsaus":"#F2C14E","Tarkistettu":"#7C86A6"};
+
+/* Timeline: day 0 = 1.1.2027, day 180 = 30.6.2027. Each event may change statuses (fx), the forecast (df),
+   confidence, spawn new plan points, and re-run the plan (re). Decision events wait for the user. */
+const EV = [
+ {id:"e01",d:3,tag:"Toteuma",t:"Kumppanisopimus allekirjoitettu Svealux AB:n kanssa",o:"Toimenpide valmis. Suunnitelma laskettiin uudelleen: ennuste ennallaan, koska sopimus oli jo suunnitelmassa.",path:["X1","A1","E1"],fx:{A1:"done"},re:1},
+ {id:"e02",d:11,tag:"Signaali",t:"Tukholman kaupunki julkaisi koulujen valaistushankinnan, 1,2 M€",o:"HORIZON kytki uuden mahdollisuuden tavoitteeseen ”15 julkista asiakasta”. JAMES valmisteli tarjousluonnoksen, myyntijohtaja päättää lähettämisestä.",path:["X3","P2","O1","T"],spawn:["P2"],df:1,re:1,crit:1},
+ {id:"e03",d:17,tag:"Tarkistettu",t:"Ruotsin keskuspankki piti koron ennallaan",o:"Vaikutus kuntien investointeihin tarkistettiin. Ei vaikutusta suunnitelmaan.",path:["S3"]},
+ {id:"e04",d:22,tag:"Toteuma",t:"3 tarjousta lähetetty myyntijohtajan hyväksynnällä",o:"Toimintamittari kunnossa. Vaikutus näkyy vasta, kun kilpailut ratkeavat.",path:["A2","E2","C2"]},
+ {id:"e05",d:36,tag:"Signaali",crit:1,t:"Kilpailija Nordljus julkaisi uuden hinnaston: −6 %",o:"Oletus ”ostajat maksavat 5 % enemmän” heikkeni. Suunnitelma laskettiin uudelleen koko ketjun läpi tavoitetilaan asti.",path:["X2","S1","E2","C2","O1","T"],fx:{S1:"watch",R1:"watch",E2:"watch",X2:"watch"},df:-5,re:1},
+ {id:"e06",d:37,tag:"Ehdotus",crit:1,key:"price",who:"Toimitusjohtaja",t:"HORIZON esittää päätöstä hinnoittelusta",o:"HORIZON laski kolme vaihtoehtoa ja niiden vaikutukset. Se ei muuta hintoja itse.",path:["S1","E2","C2","O2"],
+  opts:[
+   {v:"watch",l:"Pidetään hinnat ja seurataan",c:"Ei muutoksia nyt. Voittoprosenttia seurataan viikoittain.",df:0,fx:{},diff:["Hinnat ennallaan","Seurantaan lisätty: voitettujen kilpailujen osuus viikoittain"]},
+   {v:"flex",l:"Sallitaan kumppanille 4 % hintajousto",c:"Mahtuu toimitusjohtajan valtuuksiin. Kate pysyy tavoitteessa.",df:2,fx:{E2:"ok",O2:"watch",R1:"ok"},diff:["Hintajousto 4 % lisätty kumppanin valtuuksiin","Kate-ennuste 33 → 32 % (tavoite 32 % pitää)","Tarjousten kilpailukyky palautuu"]},
+   {v:"cut",l:"Lasketaan hintoja 8 %",c:"Kate-ehto 32 % rikkoutuisi. Vaatisi hallituksen päätöksen.",blocked:1}
+  ],dspawn:["D1"],dpath:["D1","E2","C2","O1","T"]},
+ {id:"e07",d:45,tag:"Toteuma",t:"Rahtikumppani lisäsi toisen viikkolähdön",o:"Ehto ”toimitusvarmuus ≥ 95 %” vahvistui ja riski ”rahtiviiveet” pieneni.",path:["X4","A4","E3","C3","O1"],fx:{A4:"done",R3:"ok"},df:1,re:1},
+ {id:"e08",d:57,tag:"Tarkistettu",t:"Kruunu heikkeni euroon nähden 1,2 %",o:"Vaikutus katteeseen alle 0,2 prosenttiyksikköä. Ei muutosta suunnitelmaan.",path:["O2"]},
+ {id:"e09",d:63,tag:"Tieto puuttuu",crit:1,t:"Kumppanin helmikuun raportti ei saapunut",o:"Tarjousmäärä on nyt arvio ja luottamus laski. HORIZON ei arvaa lukua eikä tulkitse puutetta epäonnistumiseksi.",path:["X1","H2","C1"],fx:{C1:"unknown"},conf:"matala"},
+ {id:"e10",d:68,tag:"Toteuma",t:"Raportti saapui: helmikuussa 4 tarjousta",o:"Ehto ”≥ 4 tarjousta/kk” täyttyi. Luottamus palautui ja suunnitelma laskettiin uudelleen.",path:["H2","C1","O1"],fx:{C1:"ok"},conf:"korkea",re:1},
+ {id:"e11",d:70,tag:"Toteuma",t:"Kumppanin 6 myyjää koulutettu",o:"Toimenpide tehty. Tehty ei vielä todista vaikutusta: HORIZON seuraa, kutsutaanko Lumoraa useammin kilpailuihin.",path:["H2","A5","E1"],fx:{A5:"done"}},
+ {id:"e12",d:76,tag:"Signaali",t:"Göteborgin messujen ostajailmoittautumiset +30 %",o:"Mahdollisuus vahvistui. Messujen tuottoennuste nousi ja suunnitelma laskettiin uudelleen.",path:["P1","A3","E1","C1"],df:1,re:1},
+ {id:"e13",d:84,tag:"Toteuma",crit:1,t:"Ensimmäinen kilpailu voitettu: Uppsalan kunta",o:"Ensimmäinen referenssikohde. Tämä on vaikutus eikä pelkkää tekemistä: voittoprosentti sai ensimmäisen toteuman.",path:["A6","E1","C2","O1","T"],fx:{A6:"done"},df:1,re:1},
+ {id:"e14",d:91,tag:"Signaali",crit:1,t:"Kumppanin julkisen sektorin myyjä jäi sairauslomalle",o:"Ehto ”≥ 4 tarjousta/kk” heikkenee. Varasuunnitelma 1:n laukaisuehtoa seurataan nyt tiiviimmin.",path:[["X1","H2","C1","O1","T"],["C1","V1"]],fx:{H2:"bad",C1:"watch",R2:"watch",V1:"approaching"},df:-3,re:1},
+ {id:"e15",d:98,tag:"Uudelleenlaskenta",crit:1,t:"Ilman muutoksia kesäkuun tilauskanta jäisi 410 k€:oon",o:"Ero hyväksyttyyn suunnitelmaan on −27 %. Tilanne on muuttunut olennaisesti: HORIZON arvioi, että suunnitelmaa pitää päivittää.",path:[["H2","C1","O1","T"],["C1","V1"]],fx:{C1:"bad",O1:"watch",R2:"bad"},df:-9,re:1},
+ {id:"e16",d:99,tag:"Ehdotus",crit:1,key:"v1",who:"Toimitusjohtaja (valtuus alle 300 k€)",t:"HORIZON esittää varasuunnitelma 1:n käyttöönottoa",o:"Varasuunnitelma valmisteltiin jo suunnitteluvaiheessa. HORIZON tarkisti sen tuoreuden ja päivitti palkkatiedot. Ehdotus ei ole lupa.",path:["C1","V1"],
+  opts:[
+   {v:"activate",l:"Otetaan varasuunnitelma 1 käyttöön",c:"Rekrytoidaan oma ruotsinkielinen myyjä valmiilla paketilla, 90 k€/v.",df:6,fx:{V1:"active",A7:"ok"},spawn:["A7"],diff:["Uusi toimenpide: oman myyjän rekrytointi","Kustannus 90 k€/v mahtuu toimitusjohtajan valtuuksiin","Kassaennuste joulukuulle 470 k€ (raja 400 k€ pitää)","Tarjousmäärä palautuu arviolta elokuussa"]},
+   {v:"wait",l:"Odotetaan kuukausi",c:"Ei muutoksia nyt. Laukaisuehdon seuranta tihennetään päivittäiseksi.",df:0,fx:{},diff:["Ei muutoksia toimenpiteisiin","Laukaisuehdon seuranta tihennetty päivittäiseksi","Jos huhti- ja toukokuu jäävät alle 2 tarjouksen, ehto täyttyy"]}
+  ],dspawn:["D2"],dpath:["D2","V1"]},
+ {id:"e17",d:108,tag:"Tarkistettu",t:"CE-merkintää koskeva EU-ohje päivittyi",o:"Oletus ”CE-merkintä riittää” pitää edelleen. Ei muutosta suunnitelmaan.",path:["S4","C3"]},
+ {id:"e18",d:112,tag:"Toteuma",t:"Myyntijohtaja otti Ruotsin viikkopalaverin vetovastuun",o:"Askel kohti tavoitetta ”toimii ilman TJ:tä”. Toimitusjohtajan Ruotsi-aika laski.",path:["H1","O3","T"]},
+ {id:"e19",d:118,when:s=>s.v1==="activate",tag:"Toteuma",t:"Rekrytointi-ilmoitus julkaistu: 38 hakijaa",o:"JAMES esikarsi hakemukset. Valinta ja palkkaus ovat ihmisen päätöksiä.",path:["D2","V1","A7"]},
+ {id:"e20",d:119,tag:"Tarkistettu",t:"Norjan valtion kiinteistölaitos julkaisi puitesopimushaun",o:"Varasuunnitelma 2:n laukaisuehto (Ruotsin tilauskanta yli 1 M€) ei ole lähellä. Tieto tallennettiin, ei muutosta.",path:["V2"]},
+ {id:"e21",d:121,when:s=>s.v1==="wait",tag:"Toteuma",crit:1,t:"Huhtikuussa tehtiin vain 1 tarjous",o:"Laukaisuehto on yhden kuukauden päässä täyttymisestä. Suunnitelma laskettiin uudelleen.",path:["H2","C1","V1"],df:-2,re:1},
+ {id:"e22",d:130,tag:"Tarkistettu",t:"Tehtaan kesäkuun käyttöaste 78 %",o:"Kapasiteetti riittää myös Tukholman hankinnan toimituksiin. Ei muutosta.",path:["H3","E3"]},
+ {id:"e23",d:139,tag:"Toteuma",t:"Göteborgin messuilla 22 ostajatapaamista",o:"Toimintamittari vahva, mutta voitettuja kilpailuja vasta 1/6. Tehty ei ole vielä saavutettu: vaikutus ei vielä näy.",path:["P1","A3","E1","C1"],fx:{A3:"done"},df:1,re:1},
+ {id:"e24",d:150,when:s=>s.v1==="activate",tag:"Toteuma",t:"Oma ruotsinkielinen myyjä aloitti",o:"Uusi resurssi kytkettiin ehtoon ”≥ 4 tarjousta/kk”. Suunnitelma laskettiin uudelleen.",path:["A7","H5","C1","O1","T"],spawn:["H5"],fx:{A7:"done",H5:"ok",C1:"watch",O1:"ok",R2:"watch"},df:2,re:1},
+ {id:"e25",d:151,when:s=>s.v1==="wait",tag:"Signaali",crit:1,t:"Toukokuussakin vain 1 tarjous: laukaisuehto täyttyi",o:"Kuukauden odotus maksaa noin 2 kuukautta myyntiaikaa. Täyttynyt ehto ei ole lupa: HORIZON ei käynnistä varasuunnitelmaa itse.",path:[["C1","V1"],["C1","O1","T"]],fx:{V1:"triggered",O1:"bad"},df:-3,re:1},
+ {id:"e26",d:151,when:s=>s.v1==="wait",tag:"Ehdotus",crit:1,key:"v1b",who:"Toimitusjohtaja",t:"HORIZON esittää varasuunnitelman käyttöönottoa uudelleen",o:"Ehdotus päivitettiin: aikataulu ja kustannus laskettiin uudelleen kuukauden viiveellä.",path:["C1","V1"],
+  opts:[
+   {v:"activate",l:"Otetaan käyttöön nyt",c:"Oma myyjä aloittaa arviolta elokuussa. Syksyn hankintakierros on osin ohi.",df:4,fx:{V1:"active",A7:"ok",R2:"watch"},spawn:["A7"],diff:["Uusi toimenpide: oman myyjän rekrytointi","Aikataulu noin 2 kk myöhemmin kuin huhtikuun päätöksellä","Vuoden 2028 tavoitteen ennuste laski"]},
+   {v:"no",l:"Ei oteta käyttöön",c:"Riski hyväksytään tietoisesti. Tavoitetilan ennuste laskee selvästi.",df:-2,fx:{V1:"dormant"},diff:["Riski kirjattu tietoisesti hyväksytyksi","Vuoden 2028 tavoitteen ennuste laski selvästi","HORIZON esittää tavoitetilan tarkistamista seuraavassa katsauksessa"]}
+  ],dpath:["D2","V1"]},
+ {id:"e27",d:161,tag:"Uudelleenlaskenta",t:"Koko vuoden ennuste päivitetty",o:"Kaikki tähän mennessä tehdyt päätökset ovat mukana seuraavassa päivitysehdotuksessa.",path:[["O1","T"],["O2","T"],["O3","T"],["C4","T"]],re:1},
+ {id:"e28",d:177,tag:"Katsaus",crit:1,key:"review",who:"Hallitus",t:"Puolivuotiskatsaus jäädytetty päätöshetken versioksi",o:"Hallitus vahvistaa katsauksen erikseen. HORIZON ei hyväksy omaa arviotaan.",path:[["O1","T"],["O2","T"]],
+  opts:[
+   {v:"endorse",l:"Vahvistetaan katsaus",c:"Katsauksesta tulee uusi vertailukohta.",df:0,diff:["Vahvistettu katsaus on uusi vertailukohta","Seuraava päivitysehdotus rakentuu sen päälle"]},
+   {v:"refine",l:"Pyydetään tarkennusta kassaennusteeseen",c:"HORIZON laskee kaksi vaihtoehtoista kassapolkua.",df:0,diff:["HORIZON laski kaksi vaihtoehtoista kassapolkua","Katsaus palaa hallitukselle seuraavassa kokouksessa"]}
+  ],dspawn:["D3"],dpath:["D3","T"]}
+];
+const DEC_OF = {D1:["e06"],D2:["e16","e26"],D3:["e28"]};
+
+/* Observations: the daily data HORIZON reads. Seeded so every visit looks the same. */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd = mulberry32(20270101);
+const pick = a => a[Math.floor(rnd()*a.length)];
+const CITIES = ["Uppsala","Västerås","Örebro","Linköping","Norrköping","Jönköping","Gävle","Sundsvall","Karlstad","Borås","Eskilstuna","Södertälje","Halmstad","Växjö","Nacka","Solna","Täby","Sollentuna"];
+const THINGS = ["koulujen valaistus","katuvalaistuksen LED-vaihto","sairaalan käytävävalaistus","uimahallin valaistus","kirjaston valaistus","päiväkotien valaistus","urheiluhallin valaistus"];
+const OBS = {
+ X3:{n:51,src:"Ruotsin hankintailmoitukset",f:()=>`Hankintailmoitus: ${pick(CITIES)}, ${pick(THINGS)}`},
+ X2:{n:33,src:"Kilpailijaseuranta",f:()=>pick([`Nordljus voitti kilpailun: ${pick(CITIES)}`,`Nordljus: toimitusaika ${3+Math.floor(rnd()*4)} viikkoa`,`Nordljus rekrytoi myyjää: ${pick(CITIES)}`,`Nordljus: hinta mainittu pöytäkirjassa, ${pick(CITIES)}`])},
+ X1:{n:30,src:"Kumppanin raportit",f:()=>pick([`Svealux: tarjous lähetetty, ${pick(CITIES)}`,`Svealux: asiakastapaaminen, ${pick(CITIES)}`,`Svealux: viikkoraportti saapui`,`Svealux: tarjouspyyntö välitetty Lumoralle`])},
+ X4:{n:18,src:"Rahtiseuranta",f:()=>pick([`Rahtilähtö ajallaan`,`Rahtilähtö ${2+Math.floor(rnd()*10)} h myöhässä`,`Rahtihinta ennallaan`])},
+ C1:{n:24,src:"Tarjousrekisteri",f:()=>`Tarjous tehty: ${pick(CITIES)}`},
+ E1:{n:33,src:"Asiakasrekisteri ja verkkosivut",f:()=>pick([`Kutsu kilpailuun: ${pick(CITIES)}`,`Ostaja otti yhteyttä: ${pick(CITIES)}`,`Ostajan käynti verkkosivuilla: ${pick(CITIES)}`])},
+ S3:{n:21,src:"Markkinatilastot",f:()=>pick([`Markkinaraportti: valaistuksen uusimistahti`,`Rakentamisen volyymitilasto päivittyi`,`Kunnan investointibudjetti julkaistu: ${pick(CITIES)}`])},
+ O1:{n:15,src:"Asiakasrekisteri",f:()=>`Toimittajarekisteröinti käynnissä: ${pick(CITIES)}`},
+ P2:{n:18,src:"Hankintailmoitus",from:12,f:()=>pick([`Tukholman hankinta: lisäkysymys julkaistu`,`Tukholman hankinta: tarjousaikaa jatkettiin`,`Tukholman hankinta: kohdekäynti sovittu`])},
+ P1:{n:21,src:"Messujärjestäjä",f:()=>`Messuilmoittautuminen: ${pick(CITIES)}`},
+ A2:{n:18,src:"JAMES-loki",f:()=>pick([`JAMES valmisteli tarjousluonnoksen: ${pick(CITIES)}`,`JAMES käänsi tuote-esitteen`,`Myyntijohtaja hyväksyi tarjouksen: ${pick(CITIES)}`])},
+ C3:{n:15,src:"Toimitusseuranta",f:()=>pick([`Toimitus ajallaan: ${pick(CITIES)}`,`Toimitus päivän myöhässä: ${pick(CITIES)}`])}
+};
+
+/* ===================== helpers ===================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const WD = ["su","ma","ti","ke","to","pe","la"];
+const dateOf = d => new Date(2027,0,1+d);
+const fmtS = d => { const x=dateOf(d); return `${x.getDate()}.${x.getMonth()+1}.`; };
+const fmtW = d => { const x=dateOf(d); return `${WD[x.getDay()]} ${x.getDate()}.${x.getMonth()+1}.`; };
+const fmtF = d => fmtW(d)+"2027";
+const RGB = {};
+const rgba = (h,a) => { const c = RGB[h] || (RGB[h] = [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+const TAU = Math.PI*2;
+const START = 30;
+
+/* ===================== graph build ===================== */
+const nodes = N.map(n => ({...n, kind:"core", r:TYPES[n.ty].r, ph:rnd()*TAU, born:-1e9}));
+const byId = Object.fromEntries(nodes.map(n=>[n.id,n]));
+const edges = EDGES.map(([s,t,k]) => ({s,t,k,a:byId[s],b:byId[t],key:s+">"+t,h:rnd()}));
+const OUT = {}, IN = {};
+edges.forEach(e => { (OUT[e.s] ||= []).push(e); (IN[e.t] ||= []).push(e); });
+const edgeBetween = (a,b) => edges.find(e=>(e.s===a&&e.t===b)) || edges.find(e=>(e.s===b&&e.t===a));
+
+const parts = [];
+Object.entries(OBS).forEach(([par,o]) => {
+  for (let i=0;i<o.n;i++){
+    const from = o.from ?? -80;
+    const day = Math.floor(from + rnd()*(179-from));
+    parts.push({id:"p"+parts.length, kind:"p", par, text:o.f(), src:o.src, day, gr:pick(["A","A","B","B","B","C"]), r:1.7+rnd()*0.9, dist:12+rnd()*30, ph:rnd()*TAU, born:-1e9});
+  }
+});
+parts.forEach(p => { if (p.day < 0) p.day = Math.max(-80, p.day); });
+
+/* layout: concentric "orbits" around the target, sectors from seed angles, then a force pass */
+nodes.forEach(n => { const a = n.a*Math.PI/180, R = RING[n.ty]; n.sx = R*Math.cos(a); n.sy = R*Math.sin(a); n.x = n.sx; n.y = n.sy; });
+parts.forEach(p => { const q = byId[p.par], a = rnd()*TAU; p.x = q.x + Math.cos(a)*p.dist; p.y = q.y + Math.sin(a)*p.dist; });
+byId.T.fx = 0; byId.T.fy = 0;
+const simNodes = nodes.concat(parts);
+const simLinks = edges.map(e=>({source:e.s,target:e.t,k:e.k})).concat(parts.map(p=>({source:p.id,target:p.par,k:"obs",dist:p.dist})));
+const sim = d3.forceSimulation(simNodes)
+  .force("link", d3.forceLink(simLinks).id(d=>d.id).distance(l => l.k==="obs" ? l.dist : l.k==="actor" ? 120 : 80).strength(l => l.k==="obs" ? 0.8 : 0.12))
+  .force("charge", d3.forceManyBody().strength(d => d.kind==="p" ? -5 : d.ty==="target" ? -700 : -260).distanceMax(320))
+  .force("radial", d3.forceRadial(d => d.kind==="p" ? 0 : RING[d.ty], 0, 0).strength(d => d.kind==="p" ? 0 : 0.5))
+  .force("x", d3.forceX(d => d.sx || 0).strength(d => d.kind==="p" ? 0 : 0.07))
+  .force("y", d3.forceY(d => d.sy || 0).strength(d => d.kind==="p" ? 0 : 0.07))
+  .force("collide", d3.forceCollide(d => d.kind==="p" ? d.r+1.4 : d.r+9).iterations(2))
+  .stop();
+for (let i=0;i<360;i++) sim.tick();
+
+/* ===================== state ===================== */
+const S = {day:START, dec:{}, sel:null, hover:null, cardHL:null, chain:null, hide:new Set(), filter:"all", speed:6, D:null, wasPlaying:false, flashEv:null};
+
+function derive(day){
+  const st = {}; N.forEach(n => st[n.id] = n.ini || INI[n.ty] || "ok");
+  const show = new Set(N.filter(n=>!n.sp).map(n=>n.id));
+  let f = 100, conf = "korkea", re = 0, pending = null;
+  const fired = [];
+  for (const e of EV){
+    if (e.d > day) break;
+    if (e.when && !e.when(S.dec)) continue;
+    const rec = {e, f0:f};
+    (e.spawn||[]).forEach(id=>show.add(id));
+    Object.assign(st, e.fx||{});
+    f += e.df||0; if (e.conf) conf = e.conf; if (e.re) re++;
+    rec.f1 = f;
+    if (e.key){
+      const v = S.dec[e.key];
+      if (!v){ pending = e; fired.push(rec); break; }
+      const o = e.opts.find(o=>o.v===v);
+      rec.o = o; rec.g0 = f;
+      (o.spawn||[]).forEach(id=>show.add(id)); (e.dspawn||[]).forEach(id=>show.add(id));
+      Object.assign(st, o.fx||{}); f += o.df||0; rec.g1 = f; re++;
+    }
+    fired.push(rec);
+  }
+  st.T = f>=95 ? "ok" : f>=85 ? "watch" : "bad";
+  return {st, show, f, conf, re, pending, fired, day};
+}
+/* Colour = status. Deep green: on track. Yellow: on track but moving. Red: risk or threat, brighter = more serious. Shape = type. */
+const GREEN = "#16A34A", YELLOW = "#FACC15", REDS = ["#C98282","#F04848","#FF1A1A"], SEVN = ["lievä","kohtalainen","vakava"];
+function sevOf(n){ const st = S.D.st[n.id]; if (n.ty==="risk" || n.threat) return st==="bad" ? 3 : st==="watch" ? 2 : 1; return (st==="bad" || st==="triggered") ? 3 : 0; }
+function colOf(n){ const sv = sevOf(n); if (sv) return REDS[sv-1]; const st = S.D.st[n.id]; return (n.ty==="dec" || st==="watch" || st==="approaching" || st==="unknown") ? YELLOW : GREEN; }
+function stName(n){ const st = S.D.st[n.id], sv = sevOf(n); if (n.ty==="risk") return "Riski: " + SEVN[sv-1]; if (n.threat) return "Uhka: " + SEVN[sv-1]; if (n.ty==="dec") return "Päätös tehty"; if (sv===3 && st==="bad") return "Uhattuna, vakava"; return ST[st].n; }
+const polyPts = (cx,cy,r,k,rot) => Array.from({length:k}, (_,i) => { const a = rot + i*TAU/k; return [cx+Math.cos(a)*r, cy+Math.sin(a)*r]; });
+const starPts = (cx,cy,r) => Array.from({length:8}, (_,i) => { const a = -Math.PI/2 + i*Math.PI/4, q = i%2 ? r*0.42 : r*1.18; return [cx+Math.cos(a)*q, cy+Math.sin(a)*q]; });
+function shapeSVG(ty){
+  const f = 'fill="#AEB8D3"', pts = a => a.map(p=>p.map(v=>v.toFixed(1)).join(",")).join(" ");
+  const inner = {
+    target:`<circle cx="8" cy="8" r="4.6" ${f}/><circle cx="8" cy="8" r="7" fill="none" stroke="#AEB8D3" stroke-width="1.2"/>`,
+    goal:`<circle cx="8" cy="8" r="4.4" ${f}/><circle cx="8" cy="8" r="6.6" fill="none" stroke="#AEB8D3" stroke-width="1"/>`,
+    cond:`<circle cx="8" cy="8" r="5.4" ${f}/>`, effect:`<circle cx="8" cy="8" r="4.4" ${f}/>`,
+    act:`<rect x="2.8" y="2.8" width="10.4" height="10.4" rx="3" ${f}/>`,
+    asm:`<polygon points="${pts(polyPts(8,8.4,6.4,5,-Math.PI/2))}" ${f}/>`,
+    risk:`<polygon points="8,1.6 14.6,13.6 1.4,13.6" ${f}/>`,
+    opp:`<polygon points="${pts(starPts(8,8,6.8))}" ${f}/>`,
+    res:`<rect x="1.2" y="4.4" width="13.6" height="7.2" rx="3.6" ${f}/>`,
+    actor:`<circle cx="8" cy="8" r="5.8" fill="none" stroke="#AEB8D3" stroke-width="1.8"/>`,
+    alt:`<polygon points="${pts(polyPts(8,8,6.6,6,0))}" ${f}/>`,
+    dec:`<polygon points="8,1.2 14.8,8 8,14.8 1.2,8" ${f}/>`,
+    obs:`<circle cx="8" cy="8" r="2.2" fill="#A9B8E6"/>`
+  }[ty];
+  return `<svg viewBox="0 0 16 16" aria-hidden="true">${inner}</svg>`;
+}
+const pathsOf = e => !e.path ? [] : Array.isArray(e.path[0]) ? e.path : [e.path];
+const nodesOfEv = (e, rec) => { const s = new Set(); pathsOf(e).flat().forEach(x=>s.add(x)); Object.keys(e.fx||{}).forEach(x=>s.add(x)); (e.spawn||[]).forEach(x=>s.add(x)); if (rec && rec.o){ (e.dpath||[]).forEach(x=>s.add(x)); Object.keys(rec.o.fx||{}).forEach(x=>s.add(x)); (rec.o.spawn||[]).forEach(x=>s.add(x)); } s.delete("T"); s.add("T"); return s; };
+const statusPill = f => f>=95 ? ["Etenee suunnitellusti","p-ok"] : f>=85 ? ["Uhattuna","p-warn"] : ["Jäljessä","p-bad"];
+const meur = f => (1.5*f/100).toFixed(2).replace(".",",");
+
+const vis = n => (!n.sp || S.D.show.has(n.id)) && !S.hide.has(n.ty);
+const pvis = p => p.day <= S.day && !S.hide.has("obs") && vis(byId[p.par]);
+
+/* ===================== canvas ===================== */
+const cv = $("#cv"), ctx = cv.getContext("2d"), wrap = $("#mapwrap");
+let W = 800, H = 600, DPR = 1, T = d3.zoomIdentity, RK = 1;
+const nodeR = n => Math.max(n.r*RK, 3/T.k);
+const stars = Array.from({length:150}, () => ({x:rnd(), y:rnd(), r:0.3+rnd()*0.9, a:0.12+rnd()*0.45, ph:rnd()*TAU}));
+function resize(){
+  const r = wrap.getBoundingClientRect();
+  W = Math.max(1, r.width); H = Math.max(1, r.height); DPR = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+}
+const zoom = d3.zoom().scaleExtent([0.22, 6]).clickDistance(5)
+  .on("zoom", ev => { T = ev.transform; hideTip(); });
+d3.select(cv).call(zoom).on("dblclick.zoom", null);
+
+let HL = null;
+function nbr(id){
+  const ids = new Set([id]), eds = new Set();
+  (OUT[id]||[]).concat(IN[id]||[]).forEach(e => { if (vis(e.a) && vis(e.b)){ ids.add(e.s); ids.add(e.t); eds.add(e.key); } });
+  return {ids, eds};
+}
+function pathSet(rec){
+  const e = rec.e, ids = new Set(), eds = new Set();
+  const ps = pathsOf(e).slice(); if (rec.o && e.dpath) ps.push(e.dpath);
+  ps.forEach(p => { p.forEach(x=>{ if (vis(byId[x])) ids.add(x); }); for (let i=0;i<p.length-1;i++){ const ed = edgeBetween(p[i],p[i+1]); if (ed && vis(ed.a) && vis(ed.b)) eds.add(ed.key); } });
+  Object.keys(e.fx||{}).forEach(x=>{ if (byId[x] && vis(byId[x])) ids.add(x); });
+  return {ids, eds};
+}
+function chainTo(id){
+  const F = new Set([id]), B = new Set(["T"]);
+  const q1 = [id]; while (q1.length){ const x = q1.shift(); (OUT[x]||[]).forEach(e => { if (e.k=="trigger" || (e.k=="alt" && x!==id)) return; if (vis(e.b) && !F.has(e.t)){ F.add(e.t); q1.push(e.t); } }); }
+  const q2 = ["T"]; while (q2.length){ const x = q2.shift(); (IN[x]||[]).forEach(e => { if (e.k=="trigger") return; if (vis(e.a) && !B.has(e.s)){ B.add(e.s); q2.push(e.s); } }); }
+  const ids = new Set([...F].filter(x=>B.has(x))); ids.add(id);
+  const eds = new Set(edges.filter(e => e.k!=="trigger" && ids.has(e.s) && ids.has(e.t) && F.has(e.s) && vis(e.a) && vis(e.b)).map(e=>e.key));
+  return {ids, eds};
+}
+function computeHL(){
+  if (S.chain) HL = chainTo(S.chain);
+  else if (S.cardHL) HL = pathSet(S.cardHL);
+  else if (S.hover && S.hover.kind==="core") HL = nbr(S.hover.id);
+  else if (S.sel) HL = nbr(S.sel);
+  else HL = null;
+}
+
+/* pulses travel along an event's path; ripples mark arrivals */
+const pulses = [], ripples = [];
+function firePulse(e, rec, col){
+  const now = performance.now(), c = col || TAGC[e.tag] || "#fff";
+  const ps = pathsOf(e).slice(); if (rec && rec.o && e.dpath) ps.push(e.dpath);
+  ps.forEach(p => {
+    const seq = p.filter(x => vis(byId[x]));
+    if (!seq.length) return;
+    ripples.push({id:seq[0], t0:now, c});
+    if (seq.length > 1) pulses.push({seq, t0:now, hop:430, c, last:0});
+  });
+}
+const quad = (ax,ay,cx,cy,bx,by,t) => { const u = 1-t; return [u*u*ax+2*u*t*cx+t*t*bx, u*u*ay+2*u*t*cy+t*t*by]; };
+const ctrlOf = e => { const ax=e.a.dx, ay=e.a.dy, bx=e.b.dx, by=e.b.dy; return [(ax+bx)/2 - (by-ay)*0.13, (ay+by)/2 + (bx-ax)*0.13]; };
+function pointOn(a, b, t){
+  const e = edgeBetween(a, b), A = byId[a], B = byId[b];
+  if (!e) return [A.dx+(B.dx-A.dx)*t, A.dy+(B.dy-A.dy)*t];
+  const [cx,cy] = ctrlOf(e);
+  return e.s===a ? quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,t) : quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,1-t);
+}
+const easeBack = t => { const c1 = 1.70158, c3 = c1+1; return 1 + c3*Math.pow(t-1,3) + c1*Math.pow(t-1,2); };
+
+const PRI = {target:100,goal:90,alt:80,dec:78,cond:70,actor:55,effect:50,risk:45,opp:45,act:40,asm:35,res:35};
+const THR = {target:0,goal:0,alt:0.45,dec:0.45,cond:0.5,actor:0.55,effect:0.72,risk:1.0,opp:1.0,act:1.0,asm:1.05,res:1.05};
+const GUIDES = [[110,"TAVOITTEET"],[200,"ONNISTUMISEN EHDOT"],[275,"VAIKUTUKSET JA OLETUKSET"],[360,"TOIMENPITEET JA RESURSSIT"],[480,"ULKOISET TOIMIJAT"]];
+const GUIDE_ANG = [-90,-75,-105,90,75,105,-60,-120,60,120];
+const twCache = {};
+function rrPath(x,y,w,h,r){ ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function ptsPath(a){ a.forEach(([px,py],i) => i ? ctx.lineTo(px,py) : ctx.moveTo(px,py)); ctx.closePath(); }
+function shapePath(ty,x,y,r){
+  ctx.beginPath();
+  if (ty==="act") rrPath(x-r*0.86,y-r*0.86,r*1.72,r*1.72,r*0.36);
+  else if (ty==="risk") ptsPath(polyPts(x,y+r*0.18,r*1.25,3,-Math.PI/2));
+  else if (ty==="asm") ptsPath(polyPts(x,y+r*0.05,r*1.1,5,-Math.PI/2));
+  else if (ty==="res") rrPath(x-r*1.18,y-r*0.68,r*2.36,r*1.36,r*0.68);
+  else if (ty==="alt") ptsPath(polyPts(x,y,r*1.1,6,0));
+  else if (ty==="dec") ptsPath(polyPts(x,y,r*1.2,4,0));
+  else if (ty==="opp") ptsPath(starPts(x,y,r*1.15));
+  else ctx.arc(x,y,r,0,TAU);
+}
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function draw(now){
+  const k = T.k, D = S.D; RK = Math.pow(k, -0.35);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  // star field (screen space, slight parallax)
+  ctx.fillStyle = "#C9D4FF";
+  for (const s of stars){
+    const x = ((s.x*W + T.x*0.03) % W + W) % W, y = ((s.y*H + T.y*0.03) % H + H) % H;
+    ctx.globalAlpha = s.a*(0.7+0.3*Math.sin(now/1100+s.ph));
+    ctx.fillRect(x, y, s.r, s.r);
+  }
+  ctx.globalAlpha = 1;
+  // breathing positions
+  for (const n of nodes){ const amp = n.ty==="target" ? 0 : 1.3; n.dx = n.x + Math.sin(now*0.00042+n.ph)*amp; n.dy = n.y + Math.cos(now*0.00036+n.ph*1.3)*amp; }
+  for (const p of parts){ p.dx = p.x + Math.sin(now*0.0006+p.ph)*2.2; p.dy = p.y + Math.cos(now*0.0005+p.ph*1.7)*2.2; }
+
+  ctx.setTransform(DPR*k,0,0,DPR*k,DPR*T.x,DPR*T.y);
+  // orbit guides
+  ctx.lineWidth = 1/k; ctx.setLineDash([3/k,7/k]); ctx.strokeStyle = "rgba(150,170,230,0.10)";
+  for (const [R] of GUIDES){ ctx.beginPath(); ctx.arc(0,0,R,0,TAU); ctx.stroke(); }
+  ctx.setLineDash([]);
+
+  const dimA = HL ? 0.22 : 1;
+  // observation threads
+  ctx.lineWidth = 0.7/k;
+  for (const p of parts){
+    if (!pvis(p)) continue;
+    const q = byId[p.par], on = !HL || HL.ids.has(p.par);
+    ctx.strokeStyle = on ? "rgba(169,184,230,0.11)" : "rgba(169,184,230,0.03)";
+    ctx.beginPath(); ctx.moveTo(p.dx,p.dy); ctx.lineTo(q.dx,q.dy); ctx.stroke();
+  }
+  // plan edges
+  ctx.globalCompositeOperation = "lighter";
+  for (const e of edges){
+    if (!vis(e.a) || !vis(e.b)) continue;
+    const hl = HL && HL.eds.has(e.key);
+    const col = colOf(e.a), sv = sevOf(e.a);
+    const bornA = Math.min(1, (now - Math.max(e.a.born, e.b.born))/900);
+    const base = sv>=2 ? 0.42 : (e.k==="support"||e.k==="actor" ? 0.15 : 0.22);
+    ctx.strokeStyle = rgba(col, (hl ? 0.88 : (HL ? 0.05 : base)) * Math.max(0,bornA));
+    ctx.lineWidth = (hl ? 2 : 1)/k;
+    if (e.k==="trigger") ctx.setLineDash([5/k,4/k]);
+    const [cx,cy] = ctrlOf(e);
+    ctx.beginPath(); ctx.moveTo(e.a.dx,e.a.dy); ctx.quadraticCurveTo(cx,cy,e.b.dx,e.b.dy); ctx.stroke();
+    if (e.k==="trigger") ctx.setLineDash([]);
+    if (hl){ // flow dot shows direction towards the target
+      const t = ((now/1500) + e.h) % 1, [px,py] = quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,t);
+      ctx.fillStyle = rgba(col, 0.95); ctx.beginPath(); ctx.arc(px,py,2.2/k,0,TAU); ctx.fill();
+    }
+  }
+  // observation particles
+  for (const p of parts){
+    if (!pvis(p)) continue;
+    const q = byId[p.par], on = !HL || HL.ids.has(p.par);
+    const bt = Math.min(1, (now-p.born)/700);
+    const r = Math.max(p.r*RK, 1.1/k) * (bt<1 ? 1+1.8*(1-bt) : 1);
+    ctx.fillStyle = bt<1 ? "rgba(255,255,255,0.95)" : (on ? "rgba(169,184,230,0.62)" : "rgba(169,184,230,0.10)");
+    ctx.beginPath(); ctx.arc(p.dx,p.dy,r,0,TAU); ctx.fill();
+  }
+  // nodes
+  const pendIds = D.pending ? pathSet({e:D.pending}).ids : null;
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    drawNode(n, now, k, (!HL || HL.ids.has(n.id)) ? 1 : dimA, pendIds && pendIds.has(n.id));
+  }
+  // ripples & pulses
+  ctx.globalCompositeOperation = "lighter";
+  for (let i=ripples.length-1;i>=0;i--){
+    const rp = ripples[i], t = (now-rp.t0)/1000; if (t>1){ ripples.splice(i,1); continue; } if (t<0) continue;
+    const n = byId[rp.id]; if (!vis(n)) continue;
+    ctx.strokeStyle = rgba(rp.c, (1-t)*0.9); ctx.lineWidth = 2.2/k;
+    ctx.beginPath(); ctx.arc(n.dx,n.dy,nodeR(n)+4/k+t*42/Math.sqrt(k),0,TAU); ctx.stroke();
+  }
+  for (let i=pulses.length-1;i>=0;i--){
+    const pu = pulses[i]; if (now < pu.t0) continue;
+    const el = (now-pu.t0)/pu.hop, hop = Math.floor(el);
+    if (hop > pu.last){ for (let j=pu.last+1;j<=Math.min(hop,pu.seq.length-1);j++) ripples.push({id:pu.seq[j], t0:now, c:pu.c}); pu.last = hop; }
+    if (hop >= pu.seq.length-1){ pulses.splice(i,1); continue; }
+    const fr = el-hop;
+    for (let j=0;j<7;j++){
+      const t = fr - j*0.05; if (t<0) break;
+      const [px,py] = pointOn(pu.seq[hop], pu.seq[hop+1], t);
+      ctx.fillStyle = rgba(pu.c, 0.9*(1-j/7));
+      ctx.beginPath(); ctx.arc(px,py,(j===0?4.2:3.2-j*0.35)/k + (j===0?1.2:0),0,TAU); ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+  drawLabels(now, k, pendIds);
+}
+
+function drawNode(n, now, k, alpha, pend){
+  const st = S.D.st[n.id] || "ok", c = colOf(n), sv = sevOf(n);
+  const bt = Math.min(1, (now-n.born)/750);
+  const r = nodeR(n) * (bt<1 ? Math.max(0.05, easeBack(bt)) : 1);
+  const x = n.dx, y = n.dy, hollow = st==="planned" || st==="dormant";
+  ctx.globalAlpha = alpha;
+  // glow: stronger the more serious the risk
+  ctx.globalCompositeOperation = "lighter";
+  let gs = 2.6, ga = c===GREEN ? 0.2 : 0.32;
+  if (sv===1){ gs = 2.3; ga = 0.12; }
+  if (sv===2){ gs = 3.2; ga = 0.40; }
+  if (sv===3){ gs = 4.0 + 0.6*Math.sin(now/230); ga = 0.70; }
+  if (st==="active"){ gs = 3.6; ga = 0.48; }
+  if (hollow) ga = 0.10;
+  if (n.ty==="target"){ gs = 3.4; ga = 0.5; }
+  const g = ctx.createRadialGradient(x,y,0,x,y,r*gs);
+  g.addColorStop(0, rgba(c, ga)); g.addColorStop(1, rgba(c, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,y,r*gs,0,TAU); ctx.fill();
+  if (st==="approaching" || st==="triggered" || pend){
+    const sp = st==="triggered" ? 170 : 320, pr = r*1.25 + 6 + 4*Math.sin(now/sp);
+    ctx.strokeStyle = rgba(st==="triggered" ? "#FF6B6B" : "#FDE68A", 0.8); ctx.lineWidth = 2.2/k + 0.8;
+    ctx.beginPath(); ctx.arc(x,y,pr,0,TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "source-over";
+  // body: shape tells the type, colour tells the status
+  if (n.ty==="actor"){
+    ctx.fillStyle = "#0C1224"; ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+    ctx.strokeStyle = c; ctx.lineWidth = sv ? 2.2+sv*0.5 : 2.4; ctx.stroke();
+    ctx.fillStyle = "#DDE3F0"; ctx.font = `700 ${r*0.78}px Montserrat, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(n.ab, x, y+0.5);
+  } else {
+    shapePath(n.ty, x, y, r);
+    if (hollow){
+      ctx.fillStyle = rgba(c, 0.22); ctx.fill();
+      ctx.strokeStyle = c; ctx.lineWidth = 1.5; if (st==="dormant") ctx.setLineDash([3,2.5]); ctx.stroke(); ctx.setLineDash([]);
+    } else {
+      const bg = ctx.createRadialGradient(x-r*0.3,y-r*0.35,r*0.08,x,y,r*1.2);
+      bg.addColorStop(0, sv===1 ? "rgba(255,236,236,0.6)" : sv ? "rgba(255,255,255,0.9)" : c===GREEN ? "rgba(190,255,210,0.55)" : "rgba(255,255,255,0.75)"); bg.addColorStop(0.42, c); bg.addColorStop(1, c);
+      ctx.fillStyle = bg; ctx.fill();
+      if (sv===3){ ctx.strokeStyle = "rgba(255,210,210,0.9)"; ctx.lineWidth = 1.2; ctx.stroke(); }
+    }
+    if (n.ty==="goal"){
+      ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x,y,r+4,0,TAU); ctx.stroke();
+    }
+    if (n.ty==="target"){
+      ctx.strokeStyle = rgba(c,0.45); ctx.lineWidth = 1.2/k + 0.4;
+      ctx.beginPath(); ctx.arc(x,y,r+9,0,TAU); ctx.stroke();
+      ctx.setLineDash([2,5]); ctx.lineDashOffset = -now/90;
+      ctx.beginPath(); ctx.arc(x,y,r+17,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    if (st==="done"){
+      ctx.strokeStyle = "#04170B"; ctx.lineWidth = Math.max(1.2, r*0.26); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x-r*0.42,y+r*0.02); ctx.lineTo(x-r*0.1,y+r*0.34); ctx.lineTo(x+r*0.45,y-r*0.32); ctx.stroke(); ctx.lineCap = "butt";
+    }
+    if (st==="unknown"){
+      ctx.fillStyle = "#2B2300"; ctx.font = `800 ${r*1.25}px Inter, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("?", x, y+0.5);
+      ctx.strokeStyle = YELLOW; ctx.lineWidth = 1.5; ctx.setLineDash([3,2.5]);
+      ctx.beginPath(); ctx.arc(x,y,r+3.5,0,TAU); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  // selection
+  if (S.sel===n.id){
+    const rs = n.ty==="res" ? r*1.2 : n.ty==="risk"||n.ty==="opp" ? r*1.2 : r;
+    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1.8/k;
+    ctx.beginPath(); ctx.arc(x,y,rs+7/k+3,0,TAU); ctx.stroke();
+    ctx.setLineDash([4/k,4/k]); ctx.lineDashOffset = -now/60/k; ctx.strokeStyle = rgba("#F2C14E",0.9);
+    ctx.beginPath(); ctx.arc(x,y,rs+12/k+4,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawLabels(now, k, pendIds){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.font = "600 11px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const cand = [];
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    let pr = PRI[n.ty], need = THR[n.ty];
+    if (S.sel===n.id){ pr = 1000; need = 0; }
+    else if (S.hover && S.hover.id===n.id){ pr = 900; need = 0; }
+    else if (HL && HL.ids.has(n.id)){ pr += 300; need = 0; }
+    else if (pendIds && pendIds.has(n.id)){ pr += 200; need = 0; }
+    else if (HL) need = Math.max(need, 1.6);
+    if (k < need) continue;
+    cand.push([pr, n]);
+  }
+  cand.sort((a,b) => b[0]-a[0]);
+  const placed = [];
+  for (const [, n] of cand){
+    const sx = T.applyX(n.dx), sy = T.applyY(n.dy), rs = nodeR(n)*k;
+    const w = (twCache[n.l] ||= ctx.measureText(n.l).width) + 14, h = 18;
+    const gap = n.ty==="target" ? 20*RK*k+6 : 5;
+    const spots = [[sx-w/2, sy+rs+gap], [sx-w/2, sy-rs-gap-h], [sx+rs+6, sy-h/2], [sx-rs-6-w, sy-h/2]];
+    let x = 0, y = 0, ok = false;
+    for (const [cx,cy] of spots){
+      if (cx+w < 0 || cx > W || cy > H || cy+h < 0) continue;
+      if (placed.some(p => cx < p[0]+p[2]+3 && cx+w+3 > p[0] && cy < p[1]+p[3]+2 && cy+h+2 > p[1])) continue;
+      x = cx; y = cy; ok = true; break;
+    }
+    if (!ok) continue;
+    placed.push([x,y,w,h]);
+    const on = !HL || HL.ids.has(n.id) || S.sel===n.id;
+    ctx.globalAlpha = on ? 1 : 0.4;
+    ctx.fillStyle = S.sel===n.id ? "rgba(46,36,8,0.92)" : "rgba(8,12,26,0.80)";
+    rr(x,y,w,h,9); ctx.fill();
+    ctx.strokeStyle = rgba(colOf(n), S.sel===n.id ? 0.95 : 0.5); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#E7EAF4"; ctx.fillText(n.l, x+w/2, y+h/2+0.5);
+  }
+  ctx.globalAlpha = 1;
+  // orbit names
+  if (k > 0.42 && !HL){
+    ctx.font = "600 9.5px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(160,176,225,0.32)";
+    const pts = nodes.filter(vis).map(n => [T.applyX(n.dx), T.applyY(n.dy)]);
+    for (const [R,txt] of GUIDES){
+      const hw = ctx.measureText(txt).width/2 + 10;
+      for (const ang of GUIDE_ANG){
+        const a = ang*Math.PI/180, x = T.applyX(R*Math.cos(a)), y = T.applyY(R*Math.sin(a));
+        if (x-hw < 4 || x+hw > W-4 || y < 50 || y > H-12) continue;
+        if (pts.some(([px,py]) => Math.abs(px-x) < hw+14 && Math.abs(py-y) < 26)) continue;
+        if (placed.some(p => x+hw > p[0] && x-hw < p[0]+p[2] && y+8 > p[1] && y-8 < p[1]+p[3])) continue;
+        ctx.fillText(txt, x, y); break;
+      }
+    }
+  }
+}
+
+/* ===================== hit testing, tooltip, selection ===================== */
+const tip = $("#tip");
+function hit(mx, my){
+  const [wx, wy] = T.invert([mx, my]); let best = null, bd = Infinity;
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    const r = nodeR(n) + 5/T.k, d = Math.hypot(n.dx-wx, n.dy-wy);
+    if (d < r && d < bd){ best = n; bd = d; }
+  }
+  if (best) return best;
+  if (T.k > 0.8) for (const p of parts){
+    if (!pvis(p)) continue;
+    const d = Math.hypot(p.dx-wx, p.dy-wy);
+    if (d < Math.max(p.r*RK, 1.1/T.k) + 4/T.k && d < bd){ best = p; bd = d; }
+  }
+  return best;
+}
+function showTip(o, mx, my){
+  let h;
+  if (o.kind==="p"){ const q = byId[o.par]; h = `<b>${esc(o.text)}</b><span>Havainto ${o.day<0?"ennen toteutusta":fmtS(o.day)} · ${esc(o.src)} · luotettavuus ${o.gr}</span><span>Liittyy: ${esc(q.l)}</span>`; }
+  else { const st = S.D.st[o.id]; h = `<b>${esc(o.l)}</b><span>${TYPES[o.ty].n} · <span style="display:inline;color:${colOf(o)}">${esc(stName(o))}</span></span><span>Klikkaa avataksesi</span>`; }
+  tip.innerHTML = h; tip.classList.add("show");
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = mx + 14, y = my + 14; if (x + tw > W - 8) x = mx - tw - 14; if (y + th > H - 8) y = my - th - 14;
+  tip.style.left = Math.max(6,x) + "px"; tip.style.top = Math.max(6,y) + "px";
+}
+function hideTip(){ tip.classList.remove("show"); }
+cv.addEventListener("mousemove", ev => {
+  const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const o = hit(mx, my);
+  if ((o && o.id) !== (S.hover && S.hover.id)){ S.hover = o; computeHL(); }
+  cv.style.cursor = o ? "pointer" : "";
+  if (o) showTip(o, mx, my); else hideTip();
+});
+cv.addEventListener("mouseleave", () => { S.hover = null; computeHL(); hideTip(); });
+cv.addEventListener("click", ev => {
+  const r = cv.getBoundingClientRect(), o = hit(ev.clientX - r.left, ev.clientY - r.top);
+  hint.hidden = true;
+  if (!o){ if (S.sel){ select(null); } return; }
+  select(o.kind==="p" ? o.par : o.id, false);
+});
+
+function select(id, center){
+  S.sel = id; if (!id || S.chain !== id) S.chain = null;
+  computeHL(); renderDetail();
+  if (id && center) focusNode(id);
+}
+const wideDetail = () => !det.hidden && W > 760;
+function focusNode(id, kmin){
+  const n = byId[id], k = Math.max(T.k, kmin || 1.25), off = wideDetail() ? 185 : 0;
+  const yOff = (W <= 640 && !det.hidden) ? -H*0.25 : 0;
+  d3.select(cv).transition().duration(650).call(zoom.transform, d3.zoomIdentity.translate(W/2 - off - n.x*k, H/2 + yOff - n.y*k).scale(k));
+}
+function fitTo(list, dur, maxK){
+  if (!list.length) return;
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  list.forEach(n => { const r = (n.r||2) + 14; x0=Math.min(x0,n.x-r); y0=Math.min(y0,n.y-r); x1=Math.max(x1,n.x+r); y1=Math.max(y1,n.y+r+16); });
+  const avW = W - (wideDetail() ? 385 : 0), avH = H - 70, top = 50;
+  const k = Math.max(0.22, Math.min(maxK||2, Math.min(avW/(x1-x0), avH/(y1-y0))));
+  const t = d3.zoomIdentity.translate(avW/2 - (x0+x1)/2*k, top + avH/2 - (y0+y1)/2*k - 10).scale(k);
+  if (dur) d3.select(cv).transition().duration(dur).call(zoom.transform, t); else d3.select(cv).call(zoom.transform, t);
+}
+const fitAll = dur => fitTo(nodes.filter(vis).concat(parts.filter(pvis)), dur, 1.6);
+
+/* ===================== detail panel ===================== */
+const det = $("#detail");
+function chip(id, extra){ const n = byId[id]; return `<button class="chip" data-node="${id}" style="--c:${colOf(n)}"><i></i>${extra?`<small>${esc(extra)}</small>`:""}${esc(n.l)}</button>`; }
+function lastNote(id){
+  const D = S.D;
+  for (let i=D.fired.length-1;i>=0;i--){
+    const rec = D.fired[i];
+    if (nodesOfEv(rec.e, rec).has(id) && (id!=="T" || rec.e.re || rec.e.key)) return rec;
+  }
+  return null;
+}
+function renderDetail(){
+  if (!S.sel){ det.hidden = true; det.innerHTML = ""; return; }
+  const n = byId[S.sel], ty = TYPES[n.ty], D = S.D, st = D.st[n.id], stc = colOf(n);
+  let h = `<div class="dhead"><span class="dtype" style="--c:#AEB8D3">${shapeSVG(n.ty).replace("<svg ",'<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:5px" ')}${ty.n}</span><span class="dstat" style="--sc:${stc}">${esc(stName(n))}</span></div><button class="x" data-close aria-label="Sulje">×</button>`;
+  h += `<h3>${esc(n.t)}</h3><p class="ddesc">${esc(n.d||"")}</p>`;
+  if (n.id==="T"){
+    const [pt] = statusPill(D.f);
+    h += `<div class="dnow" style="--sc:${stc}"><b>Ennuste nyt: ${D.f} % (${meur(D.f)} M€)</b> · ${pt}. Suunnitelma on laskettu uudelleen ${D.re} kertaa ${fmtS(D.day)} mennessä.</div>`;
+  } else if (n.ty==="dec"){
+    const recs = D.fired.filter(r => DEC_OF[n.id].includes(r.e.id) && r.o);
+    h += recs.map(r => `<div class="dnow" style="--sc:#F2C14E"><b>${fmtS(r.e.d)} · ${esc(r.e.who)}: ${esc(r.o.l)}</b><ul class="rules" style="margin-top:4px">${r.o.diff.map(x=>`<li>${esc(x)}</li>`).join("")}<li>Tavoitetilan ennuste ${r.g0===r.g1?`ennallaan ${r.g1} %`:`${r.g0} → ${r.g1} %`}</li></ul></div>`).join("");
+  } else {
+    const rec = lastNote(n.id);
+    h += `<div class="dnow" style="--sc:${stc}">${rec ? `<b>${fmtS(rec.e.d)}:</b> ${esc(rec.e.t)}. ${esc(rec.e.o)}` : `<b>Ei muutoksia hyväksymisen jälkeen.</b> HORIZON tarkistaa tämän pisteen joka päivä.`}</div>`;
+  }
+  if (n.f) h += `<dl class="facts">${n.f.map(([a,b])=>`<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>`;
+  if (n.ty==="act" && st==="done") h += `<p class="warnnote">Tehty toimenpide ei vielä todista vaikutusta. HORIZON seuraa, liikkuuko se, mihin toimenpiteen piti vaikuttaa.</p>`;
+  if (n.ty==="alt" && (st==="approaching"||st==="triggered")) h += `<p class="warnnote">Laukaisuehto on hälytys, ei lupa. HORIZON valmistelee ehdotuksen, mutta käyttöönotosta päättää ${esc((n.f.find(x=>x[0]==="Päättää")||["","valtuutettu ihminen"])[1].toLowerCase())}.</p>`;
+  const outs = (OUT[n.id]||[]).filter(e=>vis(e.b)), ins = (IN[n.id]||[]).filter(e=>vis(e.a));
+  if (outs.length) h += `<div class="dsec"><h4>Vaikuttaa näihin</h4><div class="chips">${outs.map(e=>chip(e.t, VERB[e.k]+" →")).join("")}</div></div>`;
+  if (ins.length) h += `<div class="dsec"><h4>Riippuu näistä</h4><div class="chips">${ins.map(e=>chip(e.s, VERB[e.k]+":")).join("")}</div></div>`;
+  const hist = D.fired.filter(rec => nodesOfEv(rec.e, rec).has(n.id) && (n.id!=="T" || rec.e.re || rec.e.key));
+  if (hist.length) h += `<div class="dsec"><h4>Historia</h4><ul class="hist">${hist.slice().reverse().slice(0,8).map(rec=>`<li><span>${fmtS(rec.e.d)}</span><span>${esc(rec.e.t)}${rec.o?` → <b>${esc(rec.o.l)}</b>`:""}</span></li>`).join("")}</ul></div>`;
+  const obs = parts.filter(p => p.par===n.id && p.day<=S.day).sort((a,b)=>b.day-a.day);
+  if (obs.length){
+    const m30 = obs.filter(p => p.day > S.day-30).length;
+    h += `<div class="dsec"><h4>Havainnot</h4><p class="ddesc" style="font-size:12.5px">${obs.length} havaintoa seurannassa, joista ${m30} viimeisen 30 päivän ajalta.</p><ul class="obs">${obs.slice(0,4).map(p=>`<li><span>${p.day<0?"2026":fmtS(p.day)}</span><span>${esc(p.text)}</span><em>${p.gr}</em></li>`).join("")}</ul></div>`;
+  }
+  if (n.id!=="T") h += `<button class="btn dbtn ${S.chain===n.id?"pri":""}" data-chain="${n.id}">${S.chain===n.id?"Piilota vaikutusketju":"Näytä vaikutusketju tavoitetilaan"}</button>`;
+  det.innerHTML = h; det.hidden = false;
+}
+det.addEventListener("click", ev => {
+  const c = ev.target.closest("[data-node]"); if (c){ select(c.dataset.node, true); return; }
+  if (ev.target.closest("[data-close]")){ select(null); return; }
+  const ch = ev.target.closest("[data-chain]");
+  if (ch){ const id = ch.dataset.chain; S.chain = S.chain===id ? null : id; computeHL(); renderDetail(); if (S.chain) fitTo([...HL.ids].map(x=>byId[x]), 650, 1.8); }
+});
+
+/* ===================== feed ===================== */
+const feedEl = $("#feed");
+const catOf = e => e.key ? "dec" : e.tag==="Toteuma" ? "act" : "chg";
+let feedSig = "";
+function cardHTML(rec){
+  const e = rec.e, D = S.D, pend = D.pending===e, tc = TAGC[e.tag];
+  let h = `<article class="ev ${e.tag==="Tarkistettu"?"low":""} ${pend?"pending":""}" data-ev="${e.id}" style="--tc:${tc}" tabindex="0">
+    <div class="evh"><span class="tnum">${fmtW(e.d)}</span><span class="tag">${e.tag}</span>${e.crit?`<span class="crit">Kriittinen</span>`:""}${pend?`<span class="wait">Odottaa päätöstäsi</span>`:""}</div>
+    <h4>${esc(e.t)}</h4><p>${esc(e.o)}</p>`;
+  if (e.re && !e.key) h += `<div class="delta">⟳ Suunnitelma laskettiin uudelleen · tavoitetilan ennuste ${rec.f0===rec.f1?`ennallaan ${rec.f1} %`:`${rec.f0} → ${rec.f1} %`}</div>`;
+  if (e.key){
+    h += `<div class="who">Päättää: ${esc(e.who)}</div>`;
+    if (pend) h += e.opts.map(o => o.blocked
+      ? `<button class="opt blocked" aria-disabled="true" data-blocked="1"><b>${esc(o.l)}</b><span>${esc(o.c)}</span></button>`
+      : `<button class="opt" data-dec="${e.key}" data-v="${o.v}"><b>${esc(o.l)}</b><span>${esc(o.c)}</span></button>`).join("");
+    else if (rec.o) h += `<div class="chosen">✓ Valittu: ${esc(rec.o.l)}</div><div class="rerun"><b>⟳ Päätös laski suunnitelman uudelleen</b><ul>${rec.o.diff.map(x=>`<li>${esc(x)}</li>`).join("")}<li>Tavoitetilan ennuste ${rec.g0===rec.g1?`ennallaan ${rec.g1} %`:`${rec.g0} → ${rec.g1} %`}</li></ul></div>`;
+  }
+  const ids = [...nodesOfEv(e, rec)].filter(x => x!=="T" && vis(byId[x])).slice(0,6);
+  if (ids.length) h += `<div class="chips">${ids.map(x=>chip(x)).join("")}</div>`;
+  return h + `</article>`;
+}
+function renderFeed(force){
+  const D = S.D;
+  const sig = D.fired.map(r=>r.e.id+(r.o?r.o.v:"")).join(",") + "|" + (D.pending?D.pending.id:"") + "|" + S.filter + "|" + [...S.hide].join();
+  if (!force && sig===feedSig) return;
+  feedSig = sig;
+  const list = D.fired.slice().reverse();
+  const cnt = {all:list.length, dec:0, chg:0, act:0}; list.forEach(r => cnt[catOf(r.e)]++);
+  document.querySelectorAll("#filters button").forEach(b => { b.querySelector("em").textContent = cnt[b.dataset.f]; b.setAttribute("aria-pressed", String(b.dataset.f===S.filter)); });
+  const items = list.filter(r => S.filter==="all" || catOf(r.e)===S.filter);
+  feedEl.innerHTML = items.map(cardHTML).join("") || `<p class="empty">Ei vielä tapahtumia tässä ryhmässä.</p>`;
+  if (S.flashEv){ const c = feedEl.querySelector(`[data-ev="${S.flashEv}"]`); if (c) c.classList.add("flash"); S.flashEv = null; }
+}
+const recOf = id => S.D.fired.find(r => r.e.id===id);
+feedEl.addEventListener("click", ev => {
+  const c = ev.target.closest("[data-node]"); if (c){ ev.stopPropagation(); select(c.dataset.node, true); return; }
+  const b = ev.target.closest("[data-dec]"); if (b){ decide(b.dataset.dec, b.dataset.v); return; }
+  if (ev.target.closest("[data-blocked]")){ toast("Tämä vaihtoehto ylittää valtuudet. HORIZON näyttää sen, mutta ei tarjoa sitä valittavaksi.", "gold", 3800); return; }
+  const card = ev.target.closest(".ev"); if (!card) return;
+  const rec = recOf(card.dataset.ev); if (!rec) return;
+  const ps = pathSet(rec); hint.hidden = true;
+  fitTo([...ps.ids].map(x=>byId[x]), 650, 1.7);
+  firePulse(rec.e, rec);
+});
+feedEl.addEventListener("keydown", ev => { if (ev.key==="Enter" && ev.target.classList.contains("ev")) ev.target.click(); });
+feedEl.addEventListener("mouseover", ev => {
+  const card = ev.target.closest(".ev"); const id = card ? card.dataset.ev : null;
+  if ((S.cardHL && S.cardHL.e.id) === id) return;
+  S.cardHL = id ? recOf(id) : null; computeHL();
+});
+feedEl.addEventListener("mouseleave", () => { S.cardHL = null; computeHL(); });
+$("#filters").addEventListener("click", ev => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; renderFeed(true); });
+
+/* ===================== left panel ===================== */
+function renderLegend(){
+  const D = S.D, cnt = {};
+  nodes.forEach(n => { if (!n.sp || D.show.has(n.id)) cnt[n.ty] = (cnt[n.ty]||0)+1; });
+  const obsN = parts.filter(p => p.day <= S.day).length;
+  let h = Object.entries(TYPES).filter(([k])=>cnt[k]).map(([k,t]) =>
+    `<button class="lg" data-ty="${k}" aria-pressed="${!S.hide.has(k)}">${shapeSVG(k)}<span>${t.pl}</span><em>${cnt[k]}</em></button>`).join("");
+  h += `<button class="lg" data-ty="obs" aria-pressed="${!S.hide.has("obs")}">${shapeSVG("obs")}<span>Havainnot</span><em>${obsN}</em></button>`;
+  $("#legend").innerHTML = h;
+}
+$("#legend").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-ty]"); if (!b) return;
+  const k = b.dataset.ty; if (k==="target") return;
+  S.hide.has(k) ? S.hide.delete(k) : S.hide.add(k);
+  if (S.sel && !vis(byId[S.sel])) select(null);
+  computeHL(); renderLegend(); renderFeed(true); renderDetail(); updateSearch();
+});
+function renderSpark(){
+  const xs = d => d/180*240, ys = f => 4 + (105-Math.max(72,Math.min(105,f)))/(105-72)*66;
+  let pts = [], prev = null; const decs = [];
+  for (let d=0; d<=S.day; d++){ const D = derive(d); pts.push(`${xs(d).toFixed(1)},${ys(D.f).toFixed(1)}`); prev = D.f; }
+  S.D.fired.forEach(r => { if (r.o) decs.push(r.e.d); });
+  const zone = (a,b,c) => `<rect x="0" y="${ys(a)}" width="240" height="${ys(b)-ys(a)}" fill="${c}" opacity=".10"/>`;
+  $("#spark").innerHTML = zone(105,95,"#16A34A") + zone(95,85,"#FACC15") + zone(85,72,"#FF1A1A") +
+    `<line x1="0" x2="240" y1="${ys(100)}" y2="${ys(100)}" stroke="#94A0BF" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".6"/>` +
+    decs.map(d=>`<line x1="${xs(d)}" x2="${xs(d)}" y1="2" y2="72" stroke="#F2C14E" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".55"/>`).join("") +
+    `<polyline points="${pts.join(" ")}" fill="none" stroke="#B39CF0" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>` +
+    `<line x1="${xs(S.day)}" x2="${xs(S.day)}" y1="0" y2="74" stroke="#F2C14E" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".35"/>`;
+}
+function renderStats(){
+  const D = S.D, [pt, pc] = statusPill(D.f);
+  $("#ldate").textContent = fmtF(S.day);
+  $("#gf").textContent = D.f + " %";
+  const gp = $("#gpill"); gp.textContent = pt; gp.className = "pill " + pc;
+  $("#gsub").textContent = `Ennuste: ${meur(D.f)} M€ vuoden 2028 lopussa (tavoite 1,5 M€)`;
+  $("#sconf").textContent = D.conf; $("#sconf").style.color = D.conf==="korkea" ? "" : "var(--warn)";
+  $("#schk").textContent = S.day + 1;
+  $("#sre").textContent = D.re;
+  const lr = D.fired.slice().reverse().find(r => r.e.re || r.o);
+  $("#slast").textContent = lr ? `${fmtS(lr.e.d)} ${lr.o ? "päätöksen jälkeen" : ""}`.trim() : "–";
+  $("#sobs").textContent = parts.filter(p => p.day <= S.day && p.day > S.day-30).length;
+  $("#spend").textContent = D.pending ? (D.pending.key==="price" ? "Hinnoittelu" : D.pending.key==="review" ? "Puolivuotiskatsaus" : "Varasuunnitelma 1") : "Ei avoimia";
+  $("#spend").style.color = D.pending ? "var(--gold)" : "";
+  $("#mbadge").innerHTML = `<b class="tnum">${D.f} %</b><span class="pill ${pc}" style="margin:0">${pt}</span><span class="tnum mre" title="Uudelleenlaskentoja">⟳ ${D.re}</span>`;
+  renderSpark();
+}
+
+/* ===================== timeline ===================== */
+const rng = $("#rng"), playBtn = $("#play"), banner = $("#banner"), hint = $("#hint"), endcard = $("#endcard");
+const ICON_PLAY = `<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>`, ICON_PAUSE = `<svg viewBox="0 0 16 16"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/></svg>`;
+let playing = false, dayF = START;
+function setPlay(p){
+  playing = p; playBtn.innerHTML = p ? ICON_PAUSE : ICON_PLAY; playBtn.setAttribute("aria-label", p ? "Pysäytä aika" : "Käynnistä aika");
+  $("#nowcard").classList.toggle("paused", !p);
+  $("#livetxt").textContent = p ? "HORIZON seuraa · aika kulkee" : "HORIZON seuraa · aika pysäytetty";
+}
+function play(){
+  if (S.D.pending){ banner.classList.remove("shake"); void banner.offsetWidth; banner.classList.add("shake"); toast("Päätös odottaa. Valitse vaihtoehto tapahtumalistasta, niin aika jatkuu.", "gold", 3200); return; }
+  if (S.day >= 180){ showEnd(); return; }
+  hint.hidden = true; endcard.hidden = true; dayF = S.day + 0.0001; setPlay(true);
+}
+playBtn.addEventListener("click", () => playing ? setPlay(false) : play());
+$("#hintplay").addEventListener("click", () => { hint.hidden = true; play(); });
+$("#hintclose").addEventListener("click", () => { hint.hidden = true; });
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  S.speed = +b.dataset.speed; document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", String(x===b)));
+}));
+rng.addEventListener("input", () => {
+  const v = +rng.value; setPlay(false); hint.hidden = true;
+  setDay(v, v > S.day && v - S.day <= 14);
+  if (S.day !== v){ rng.value = S.day; syncRange(); banner.classList.remove("shake"); void banner.offsetWidth; banner.classList.add("shake"); }
+});
+$("#reset").addEventListener("click", () => {
+  setPlay(false); S.dec = {}; S.sel = null; S.chain = null; S.cardHL = null; pulses.length = 0; ripples.length = 0; endcard.hidden = true;
+  S.D = null; setDay(START, false); computeHL(); renderDetail(); fitAll(600); toast("Palattiin 31.1. Päätökset tyhjennettiin.", "", 2200);
+});
+function syncRange(){ rng.value = S.day; rng.style.setProperty("--p", (S.day/180*100)+"%"); }
+function renderTicks(){
+  $("#ticks").innerHTML = S.D.fired.map(r => r.e.key
+    ? `<span class="tick dec" style="left:${r.e.d/180*100}%" title="${esc(fmtS(r.e.d)+" "+r.e.t)}"></span>`
+    : `<span class="tick" style="left:${r.e.d/180*100}%;--tc:${TAGC[r.e.tag]}"></span>`).join("");
+}
+$("#months").innerHTML = [[0,"tammi"],[31,"helmi"],[59,"maalis"],[90,"huhti"],[120,"touko"],[151,"kesä"]].map(([d,t]) => `<span style="left:${d/180*100}%">${t}</span>`).join("");
+
+let toastTimer = 0;
+const toastEl = $("#toast");
+function toast(html, cls, ms){
+  toastEl.className = "toast " + (cls||""); toastEl.innerHTML = html; void toastEl.offsetWidth; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms || 2600);
+}
+function renderBanner(){
+  const p = S.D.pending;
+  if (!p){ banner.hidden = true; return; }
+  banner.hidden = false;
+  banner.innerHTML = `<span>⏸ <b>Päätös odottaa:</b> ${esc(p.t.replace(/^HORIZON esittää /,""))} · päättää ${esc(p.who.split(" (")[0].toLowerCase())}</span><button id="gotodec">Avaa päätös</button>`;
+}
+banner.addEventListener("click", ev => {
+  if (!ev.target.closest("#gotodec")) return;
+  if (S.filter!=="all" && S.filter!=="dec"){ S.filter = "all"; renderFeed(true); }
+  const c = feedEl.querySelector(".ev.pending");
+  if (c){ c.scrollIntoView({behavior:"smooth", block:"center"}); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); const b = c.querySelector(".opt:not(.blocked)"); if (b) setTimeout(()=>b.focus({preventScroll:true}), 400); }
+});
+function showEnd(){
+  const D = S.D, nd = D.fired.filter(r=>r.o).length, [pt] = statusPill(D.f);
+  endcard.innerHTML = `<div><h2>Puoli vuotta elävää suunnitelmaa</h2><p class="ddesc">Tavoitetilan ennuste on nyt <b>${D.f} %</b> (${pt.toLowerCase()}).</p>
+    <ul><li>${S.day+1} päivittäistä tarkistusta ja ${parts.filter(p=>p.day>=0&&p.day<=S.day).length} luettua havaintoa</li><li>${D.re} kertaa suunnitelma laskettiin uudelleen</li><li>${nd} päätöstä, jokaisen teki valtuutettu ihminen</li><li>0 kertaa HORIZON muutti hyväksyttyä suunnitelmaa ilman päätöstä</li></ul>
+    <div class="row" style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn pri" data-end="reset">↺ Kokeile eri päätöksillä</button><button class="btn" data-end="close">Tutki karttaa</button></div></div>`;
+  endcard.hidden = false;
+}
+endcard.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-end]"); if (!b){ if (ev.target===endcard) endcard.hidden = true; return; }
+  if (b.dataset.end==="reset") $("#reset").click(); else endcard.hidden = true;
+});
+
+function decide(key, v){
+  const rec = S.D.fired.find(r => r.e.key===key); if (!rec) return;
+  S.dec[key] = v;
+  const before = S.D;
+  S.D = derive(S.day);
+  const now = performance.now();
+  S.D.show.forEach(id => { if (!before.show.has(id)){ byId[id].born = now; ripples.push({id, t0:now+200, c:"#FFFFFF"}); } });
+  const nr = S.D.fired.find(r => r.e.key===key);
+  firePulse(nr.e, {e:nr.e, o:null}, "#F2C14E");
+  if (nr.e.dpath) pulses.push({seq:nr.e.dpath.filter(x=>vis(byId[x])), t0:now+250, hop:430, c:"#F2C14E", last:0});
+  toast(`⟳ Päätös laski suunnitelman uudelleen · ennuste ${nr.g0===nr.g1?`ennallaan ${nr.g1} %`:`${nr.g0} → ${nr.g1} %`}`, "", 3400);
+  S.flashEv = nr.e.id;
+  updateAll(true);
+  if (S.wasPlaying){ S.wasPlaying = false; setTimeout(() => { if (!S.D.pending && !playing) play(); }, 1600); }
+}
+
+function setDay(nd, anim){
+  nd = Math.max(0, Math.min(180, Math.round(nd)));
+  let D = derive(nd);
+  if (D.pending && D.pending.d < nd){ nd = D.pending.d; D = derive(nd); }
+  const old = S.day, oldD = S.D;
+  S.day = nd; S.D = D;
+  const now = performance.now();
+  if (oldD){
+    D.show.forEach(id => { if (!oldD.show.has(id)){ byId[id].born = now; } });
+    if (nd > old) parts.forEach(p => { if (p.day > old && p.day <= nd) p.born = now; });
+  }
+  if (anim && oldD && nd > old){
+    const newly = D.fired.filter(r => r.e.d > old && r.e.d <= nd);
+    newly.slice(-3).forEach(r => firePulse(r.e, r));
+    const lr = newly.slice().reverse().find(r => r.e.re && !r.e.key);
+    if (lr) toast(`⟳ ${esc(fmtS(lr.e.d))} suunnitelma laskettiin uudelleen · ennuste ${lr.f0===lr.f1?`ennallaan ${lr.f1} %`:`${lr.f0} → ${lr.f1} %`}`);
+    if (newly.length) S.flashEv = newly[newly.length-1].e.id;
+  }
+  if (D.pending && playing && nd===D.pending.d){
+    setPlay(false); S.wasPlaying = true;
+    toast(`⏸ ${esc(D.pending.t)}`, "gold", 3000);
+  }
+  updateAll(false);
+}
+function updateAll(force){
+  if (S.sel && !vis(byId[S.sel])) S.sel = null;
+  $("#tdate").textContent = fmtF(S.day);
+  $("#tday").textContent = `toteutuksen päivä ${S.day+1}/181`;
+  syncRange(); renderStats(); renderLegend(); renderFeed(force); renderTicks(); renderBanner(); updateSearch(); computeHL();
+  if (S.sel) renderDetail();
+}
+let searchSig = "";
+function updateSearch(){
+  const list = nodes.filter(vis); const sig = list.map(n=>n.id).join();
+  if (sig===searchSig) return; searchSig = sig;
+  $("#nodelist").innerHTML = list.map(n => `<option value="${esc(n.l)}">${esc(TYPES[n.ty].n)}</option>`).join("");
+}
+$("#search").addEventListener("change", ev => {
+  const q = ev.target.value.trim().toLowerCase(); if (!q) return;
+  const n = nodes.find(n => vis(n) && n.l.toLowerCase()===q) || nodes.find(n => vis(n) && (n.l+" "+n.t).toLowerCase().includes(q));
+  if (n){ hint.hidden = true; select(n.id, true); ev.target.value = ""; ev.target.blur(); }
+  else toast("Pistettä ei löytynyt.", "", 1800);
+});
+$("#zin").addEventListener("click", () => d3.select(cv).transition().duration(300).call(zoom.scaleBy, 1.5));
+$("#zout").addEventListener("click", () => d3.select(cv).transition().duration(300).call(zoom.scaleBy, 1/1.5));
+$("#zfit").addEventListener("click", () => fitAll(600));
+document.addEventListener("keydown", ev => {
+  if (ev.key==="Escape"){ if (!endcard.hidden) endcard.hidden = true; else if (S.sel) select(null); else hint.hidden = true; }
+  if (ev.key===" " && ev.target===document.body){ ev.preventDefault(); playing ? setPlay(false) : play(); }
+});
+
+/* ===================== loop ===================== */
+let lastT = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(120, now - lastT); lastT = now;
+  if (playing){
+    dayF += S.speed * dt / 1000;
+    const nd = Math.min(180, Math.floor(dayF));
+    if (nd !== S.day) setDay(nd, true);
+    if (playing && S.day >= 180){ setPlay(false); setTimeout(showEnd, 900); }
+  }
+  try { draw(now); } catch(err){ console.error(err); }
+}
+new ResizeObserver(() => { const k0 = W; resize(); if (k0 === 800 && !fitted){ fitted = true; fitAll(0); } }).observe(wrap);
+let fitted = false;
+resize();
+setPlay(false);
+S.D = null; setDay(START, false);
+fitAll(0); fitted = true;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
