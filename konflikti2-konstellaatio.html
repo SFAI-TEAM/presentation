@@ -1,0 +1,1425 @@
+<title>Konflikti 2 -konstellaatio</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+/* Single dark theme by design: the constellation is a night-sky map.
+   Layout: wide screens = status | map + timeline | event feed. Narrow = map, feed, status stacked. */
+:root{
+  color-scheme:dark;
+  --bg:#060914; --panel:#0B1124; --panel-2:#111933; --panel-3:#18213F; --line:#1F2946; --line-2:#2D3962;
+  --ink:#E7EAF4; --ink-2:#C3CADF; --muted:#94A0BF; --faint:#66708F;
+  --gold:#F2C14E; --gold-2:#D9B45A; --violet:#B39CF0; --fuchsia:#E879F9;
+  --ok:#22C55E; --warn:#FACC15; --bad:#F05252;
+  --rag-ok:#16A34A; --rag-move:#FACC15; --red-1:#C98282; --red-2:#F04848; --red-3:#FF1A1A;
+  --display:"Montserrat",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --gl:max(16px,env(safe-area-inset-left,0px)); --gr:max(16px,env(safe-area-inset-right,0px));
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="light"]){color-scheme:dark}}
+:root[data-theme="light"]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.5}
+body{min-height:100dvh;display:flex;flex-direction:column}
+h1,h2,h3,h4{font-family:var(--display);margin:0;line-height:1.25;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tnum{font-variant-numeric:tabular-nums}
+
+/* header */
+.top{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:10px var(--gr) 10px var(--gl);padding-top:max(10px,env(safe-area-inset-top,0px));border-bottom:1px solid var(--line);background:#070B18}
+.brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.brand b{font-family:var(--display);font-weight:800;font-size:17px;letter-spacing:.03em;white-space:nowrap}
+.brand b i{font-style:normal;color:var(--gold)}
+.brand span{color:var(--muted);font-size:12.5px}
+.ctx{color:var(--muted);font-size:12.5px}
+.ctx em{font-style:normal;color:var(--gold-2)}
+.tlink{margin-left:auto;color:#DCE1F2;text-decoration:none;border:1px solid var(--line-2);border-radius:999px;padding:4px 12px;font-size:12.5px;white-space:nowrap}
+.tlink:hover{border-color:var(--gold-2)}
+
+/* app grid */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:268px minmax(0,1fr) 372px}
+.left,.right{overflow:auto;min-height:0;background:var(--panel);scrollbar-width:thin;scrollbar-color:#2D3962 transparent}
+.left{border-right:1px solid var(--line);padding:14px}
+.right{border-left:1px solid var(--line);padding:14px 14px 24px}
+.mapcol{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mapwrap{position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 46%,#101A3A 0%,#090E20 52%,#04060D 100%)}
+#cv{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#cv:active{cursor:grabbing}
+@media (min-width:1180px){body{height:100dvh;overflow:hidden}}
+@media (max-width:1179.98px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .mapcol{order:1}
+  .right{order:2;border-left:0;border-top:1px solid var(--line);padding-left:var(--gl);padding-right:var(--gr);overflow:visible}
+  .left{order:3;border-right:0;border-top:1px solid var(--line);padding-left:var(--gl);padding-right:var(--gr);overflow:visible;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;align-items:start}
+  .left .card{margin:0}
+  .mapwrap{flex:none;height:clamp(440px,70vh,720px)}
+}
+
+/* left panel */
+.card{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:12px}
+.card h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:8px}
+.kdate{font-family:var(--display);font-weight:700;font-size:15px}
+.klive{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(92,201,143,.6);animation:pulse 2s infinite}
+.paused .dot{animation:none;background:var(--faint)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(92,201,143,.55)}70%{box-shadow:0 0 0 8px rgba(92,201,143,0)}100%{box-shadow:0 0 0 0 rgba(92,201,143,0)}}
+.big{display:flex;align-items:baseline;gap:8px;margin-top:8px}
+.big b{font-family:var(--display);font-size:34px;font-weight:800;line-height:1}
+.big span{color:var(--muted);font-size:12.5px;line-height:1.3}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;margin-top:6px}
+.p-ok{background:rgba(92,201,143,.14);color:var(--ok)}
+.p-warn{background:rgba(229,176,79,.15);color:var(--warn)}
+.p-bad{background:rgba(238,128,128,.15);color:var(--bad)}
+.gsub{font-size:12px;color:var(--ink-2);margin-top:6px}
+.spark{display:block;width:100%;height:74px;margin-top:8px}
+.spark-l{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:-2px}
+.stats{margin:10px 0 0;display:grid;gap:6px}
+.stats div{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;border-top:1px solid var(--line);padding-top:6px}
+.stats dt{color:var(--muted)}
+.stats dd{margin:0;text-align:right;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.lg{display:flex;align-items:center;gap:8px;width:100%;padding:3px 4px;border-radius:6px;font-size:12.5px;text-align:left}
+.lg:hover{background:var(--panel-3)}
+.lg svg{width:15px;height:15px;flex:none}
+.lg span{flex:1}
+.lg em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.lg[aria-pressed="false"]{opacity:.38}
+.lg[aria-pressed="false"] span{text-decoration:line-through}
+.lgnote{font-size:11.5px;color:var(--faint);margin-top:6px}
+.sts{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:12px;color:var(--ink-2)}
+.sts span{display:flex;align-items:center;gap:7px}
+.rag{display:grid;gap:8px;font-size:12.5px;color:var(--ink-2)}
+.rag div{display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;align-items:start}
+.rag b{color:var(--ink);font-weight:600;display:block}
+.sw{width:14px;height:14px;border-radius:50%;flex:none;margin-top:2px;display:grid;place-items:center;font-size:10px;font-weight:700;line-height:1;color:#0B1022}
+.sw.g{background:var(--rag-ok);box-shadow:0 0 8px rgba(22,163,74,.6)}
+.sw.y{background:var(--rag-move);box-shadow:0 0 8px rgba(250,204,21,.45)}
+.sw.r{background:var(--red-3);box-shadow:0 0 10px rgba(255,26,26,.7)}
+.sw.hollow{background:rgba(22,163,74,.22);border:1.5px solid var(--rag-ok)}
+.sw.dash{background:rgba(22,163,74,.22);border:1.5px dashed var(--rag-ok)}
+.sw.halo{background:var(--rag-move);box-shadow:0 0 0 3px rgba(253,230,138,.55)}
+.redscale{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:11px;color:var(--faint);margin:8px 0 0 23px}
+.redscale i{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--red-1),var(--red-2),var(--red-3));box-shadow:0 0 10px rgba(255,26,26,.35)}
+.marks{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:12px;color:var(--ink-2);margin-top:6px}
+.marks span{display:flex;align-items:center;gap:7px}
+.marks .sw{margin-top:0}
+.rules{margin:0;padding-left:17px;font-size:12.5px;color:var(--ink-2);display:grid;gap:5px}
+.fictnote{font-size:11.5px;color:var(--faint);margin:4px 2px 0}
+
+/* map overlays */
+.mtools{position:absolute;top:12px;right:12px;display:flex;gap:6px;align-items:center;z-index:3}
+.mtools button,.search{height:32px;border-radius:8px;background:rgba(13,19,38,.88);border:1px solid var(--line-2);color:var(--ink)}
+.mtools button{width:32px;font-size:17px;line-height:1}
+.mtools button.fit{width:auto;padding:0 10px;font-size:12px}
+.mtools button:hover{border-color:var(--gold-2)}
+.search{padding:0 10px;width:200px;font:inherit;font-size:12.5px}
+.search::placeholder{color:var(--faint)}
+.mbadge{position:absolute;top:12px;left:12px;z-index:3;display:none;align-items:center;gap:8px;background:rgba(13,19,38,.88);border:1px solid var(--line-2);border-radius:10px;padding:5px 10px;font-size:12px}
+.mbadge b{font-family:var(--display);font-size:16px}
+@media (max-width:1179.98px){.mbadge{display:flex}}
+@media (max-width:640px){.search{display:none}.mbadge{gap:6px;padding:4px 8px}.mbadge b{font-size:14px}.mbadge .pill{font-size:11px;padding:1px 7px}.mre{display:none}}
+.mre{color:var(--muted)}
+.banner{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100% - 24px);background:rgba(43,33,8,.95);border:1px solid var(--gold);color:#FCEFC7;border-radius:12px;padding:8px 12px;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.banner b{color:var(--gold)}
+.banner button{background:var(--gold);color:#140F02;border-radius:999px;padding:3px 12px;font-weight:600;font-size:12.5px}
+.banner.shake{animation:shake .45s}
+@keyframes shake{20%{transform:translateX(calc(-50% - 6px))}40%{transform:translateX(calc(-50% + 6px))}60%{transform:translateX(calc(-50% - 4px))}80%{transform:translateX(calc(-50% + 3px))}}
+.toast{position:absolute;bottom:14px;left:50%;transform:translate(-50%,8px);opacity:0;z-index:3;pointer-events:none;width:max-content;max-width:calc(100% - 24px);background:rgba(36,26,78,.94);border:1px solid #6E5BC0;color:#ECE6FF;border-radius:999px;padding:6px 14px;font-size:12.5px;transition:opacity .25s,transform .25s;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.gold{background:rgba(43,33,8,.95);border-color:var(--gold);color:#FCEFC7}
+.hint{position:absolute;left:12px;bottom:12px;z-index:3;width:min(360px,calc(100% - 24px));background:rgba(11,16,33,.94);border:1px solid var(--line-2);border-radius:14px;padding:14px 15px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.hint h2{font-size:15px;margin-bottom:6px}
+.hint p{font-size:12.5px;color:var(--ink-2);margin-bottom:6px}
+.hint .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn{border-radius:999px;padding:6px 14px;font-weight:600;font-size:12.5px;border:1px solid var(--line-2)}
+.btn.pri{background:var(--gold);color:#140F02;border-color:var(--gold)}
+.btn:hover{border-color:var(--gold-2)}
+.tip{position:absolute;z-index:5;pointer-events:none;max-width:260px;background:rgba(9,13,28,.96);border:1px solid var(--line-2);border-radius:9px;padding:7px 10px;font-size:12px;opacity:0;transition:opacity .12s}
+.tip b{display:block;font-size:12.5px;color:var(--ink)}
+.tip span{display:block;color:var(--muted)}
+.tip.show{opacity:1}
+.detail{position:absolute;top:56px;right:12px;bottom:12px;z-index:4;width:min(360px,calc(100% - 24px));overflow:auto;background:rgba(10,15,31,.97);border:1px solid var(--line-2);border-radius:14px;padding:14px 15px 16px;box-shadow:0 20px 60px rgba(0,0,0,.55);scrollbar-width:thin}
+@media (max-width:640px){.detail{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:72%}}
+.dhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-right:30px}
+.dtype{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.dstat{font-size:11.5px;border-radius:999px;padding:0 8px;border:1px solid var(--sc,#3A4570);color:var(--sc,#C3CADF)}
+.x{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:8px;font-size:18px;color:var(--muted)}
+.x:hover{background:var(--panel-3);color:var(--ink)}
+.detail h3{font-size:16px;margin:6px 0 6px}
+.ddesc{font-size:13px;color:var(--ink-2)}
+.dnow{margin-top:10px;border-left:3px solid var(--sc,#3A4570);background:rgba(255,255,255,.03);padding:7px 10px;border-radius:0 8px 8px 0;font-size:12.5px}
+.dnow b{color:var(--ink)}
+.facts{margin:10px 0 0;display:grid;gap:4px}
+.facts div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;font-size:12.5px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0}
+.dsec{margin-top:12px}
+.dsec h4{font-family:var(--body);font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.warnnote{margin-top:10px;font-size:12px;color:#CFE0FF;background:rgba(147,197,253,.08);border:1px solid rgba(147,197,253,.25);border-radius:8px;padding:6px 9px}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12.5px}
+.hist li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px}
+.hist li span:first-child{color:var(--muted)}
+.obs{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px;font-size:12px;color:var(--ink-2)}
+.obs li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px}
+.obs li span:first-child,.obs li em{color:var(--faint);font-style:normal}
+.dbtn{margin-top:14px;width:100%}
+.endcard{position:absolute;inset:0;z-index:6;display:grid;place-items:center;background:rgba(4,6,13,.55);padding:16px}
+.endcard>div{width:min(440px,100%);background:rgba(11,16,33,.97);border:1px solid var(--gold-2);border-radius:16px;padding:18px}
+.endcard h2{font-size:18px;margin-bottom:8px}
+.endcard ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2);display:grid;gap:4px}
+
+/* timeline */
+.timebar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);background:#080D1E}
+@media (max-width:1179.98px){.timebar{padding-left:var(--gl);padding-right:var(--gr)}}
+.play{width:40px;height:40px;border-radius:50%;background:var(--gold);color:#140F02;display:grid;place-items:center;flex:none}
+.play svg{width:16px;height:16px}
+.tdate{min-width:118px}
+.tdate b{display:block;font-family:var(--display);font-size:14px}
+.tdate span{display:block;font-size:11.5px;color:var(--muted)}
+.slider{flex:1 1 200px;position:relative;height:44px;min-width:0}
+.slider input{position:absolute;left:0;right:0;top:12px;height:20px;width:100%;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+.slider input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--p,0%),#26304F var(--p,0%))}
+.slider input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--gold);margin-top:-7px;box-shadow:0 0 0 4px rgba(242,193,78,.18)}
+.slider input::-moz-range-track{height:4px;border-radius:2px;background:#26304F}
+.slider input::-moz-range-progress{height:4px;border-radius:2px;background:var(--gold)}
+.slider input::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--gold)}
+.ticks,.months{position:absolute;left:9px;right:9px;pointer-events:none}
+.ticks{top:2px;height:9px}
+.tick{position:absolute;top:1px;width:2px;height:8px;margin-left:-1px;border-radius:1px;background:var(--tc)}
+.tick.dec{width:7px;height:7px;margin-left:-3.5px;top:1px;transform:rotate(45deg);background:var(--gold)}
+.months{bottom:0;height:12px;font-size:10px;color:var(--faint)}
+.months span{position:absolute;top:0;padding-left:3px;border-left:1px solid #26304F;line-height:12px}
+.seg{display:flex;border:1px solid var(--line-2);border-radius:999px;overflow:hidden;flex:none}
+.seg button{padding:5px 10px;font-size:12px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--panel-3);color:var(--ink)}
+.reset{border:1px solid var(--line-2);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--ink-2);flex:none}
+.reset:hover{border-color:var(--gold-2)}
+@media (max-width:640px){.slider{order:5;flex-basis:100%}.tdate{flex:1;min-width:0}.reset{order:3}.seg{order:6;margin:0 auto}}
+
+/* feed */
+.right h2{font-size:15px}
+.rsub{color:var(--muted);font-size:12px;margin:3px 0 10px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.filters button{border:1px solid var(--line-2);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--ink-2)}
+.filters button em{font-style:normal;color:var(--faint);margin-left:3px}
+.filters button[aria-pressed="true"]{background:var(--ink);color:#0B0F1F;border-color:var(--ink)}
+.filters button[aria-pressed="true"] em{color:#4A5270}
+.ev{position:relative;border:1px solid var(--line);border-left:3px solid var(--tc);background:var(--panel-2);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;transition:background .2s,border-color .2s}
+.ev:hover,.ev.hov{background:var(--panel-3)}
+.ev.low{background:transparent}
+.ev.low h4{font-weight:500;color:var(--ink-2)}
+.ev.pending{border-color:var(--gold);border-left-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset,0 0 24px rgba(242,193,78,.12)}
+.ev.flash{animation:flash 1.4s}
+@keyframes flash{0%{background:#2A2450}100%{background:var(--panel-2)}}
+.evh{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.tag{color:var(--tc);border:1px solid color-mix(in srgb,var(--tc) 45%,transparent);border-radius:999px;padding:0 7px;font-weight:600;font-size:11px}
+.crit{color:#FCA5A5;font-size:11px;font-weight:600}
+.crit::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#EF4444;margin-right:4px;vertical-align:1px}
+.wait{color:var(--gold);font-weight:700;font-size:11px}
+.ev h4{font-family:var(--body);font-weight:600;font-size:13.5px;margin:4px 0 3px;color:var(--ink);line-height:1.35}
+.ev p{font-size:12.5px;color:#B4BCD4}
+.delta{margin-top:6px;font-size:12px;color:#D4CAFF}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line-2);border-radius:999px;padding:1px 8px 1px 6px;font-size:11.5px;color:var(--ink-2);background:rgba(255,255,255,.02);max-width:100%}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+.chip small{color:var(--faint);font-size:11px}
+.chip:hover{border-color:var(--c);color:var(--ink)}
+.who{font-size:12px;color:var(--gold-2);margin-top:8px}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line-2);border-radius:9px;padding:8px 10px;margin-top:6px;background:#0D1430}
+.opt:hover{border-color:var(--gold);background:#141C3C}
+.opt b{display:block;font-size:13px}
+.opt span{display:block;font-size:12px;color:var(--muted)}
+.opt.blocked{cursor:not-allowed;border-style:dashed;opacity:.62}
+.opt.blocked:hover{border-color:var(--line-2);background:#0D1430}
+.opt.blocked b::after{content:" · ei valtuutta";font-weight:500;color:var(--bad);font-size:12px}
+.chosen{margin-top:8px;font-size:12.5px;color:var(--gold);font-weight:600}
+.rerun{margin-top:6px;border:1px solid #463A82;background:rgba(80,60,160,.14);border-radius:8px;padding:7px 10px;font-size:12px;color:#DCD3FF}
+.rerun ul{margin:3px 0 0;padding-left:16px}
+.empty{color:var(--faint);font-size:12.5px;padding:8px 2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Konflikti 2 additions */
+.sw.prop{background:rgba(22,163,74,.12);border:1.5px dashed var(--rag-ok);position:relative}
+.sw.prop::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--rag-ok)}
+.months span.ph{color:var(--muted);font-weight:600}
+.hzstate{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#E9D5FF;background:rgba(232,121,249,.10);border:1px dashed rgba(232,121,249,.55);border-radius:999px;padding:1px 9px;margin-top:8px}
+.road{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:12.5px;color:var(--ink-2)}
+.road li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start}
+.road li i{width:12px;height:12px;border-radius:50%;margin-top:4px;border:1.5px solid var(--gold-2)}
+.road li.now i{background:var(--gold)}
+.road b{color:var(--ink)}
+.trynote{margin-top:6px;font-size:11.5px;color:var(--gold-2)}
+</style>
+
+<header class="top">
+  <div class="brand"><b>SFAi <i>HORIZON</i></b><span>tilannekuva tähtikarttana · leikkikenttä</span></div>
+  <div class="ctx">Konflikti 2 · vaihe 2 · tilanne 1.12.2026 · <em>luottamuksellinen työversio</em></div>
+  <a class="tlink" href="https://claude.ai/artifact/QMSzVbJYVXcJrWPbAA8R5m" target="_blank" rel="noopener">Esimerkki 1: elävä suunnitelma ↗</a>
+</header>
+
+<main class="app">
+  <aside class="left" id="left" aria-label="Tilannekuvan tila">
+    <section class="card" id="nowcard">
+      <div class="klive"><span class="dot"></span><span id="livetxt">Tilannekuva · aika pysäytetty</span></div>
+      <div class="kdate tnum" id="ldate"></div>
+      <div class="big"><b class="tnum" id="gf">0</b><span>avointa ristiriitaa<br>tai päätösherkkää oletusta</span></div>
+      <span class="pill p-warn" id="gpill">Tilannekuva rakentuu</span>
+      <p class="gsub tnum" id="gsub"></p>
+      <span class="hzstate" title="HORIZON on valmisteltu: signaalit on ehdotettu, mutta seuranta käynnistyy vasta hyväksytyllä suunnitelmalla ja toteutusvaltuutuksella.">◌ HORIZON valmisteltu · ei aktivoitu</span>
+      <svg class="spark" id="spark" viewBox="0 0 240 74" preserveAspectRatio="none" aria-label="Kartan pisteet tilan mukaan päivittäin"></svg>
+      <div class="spark-l"><span>26.10.</span><span>pisteet tilan mukaan</span><span>1.12.</span></div>
+      <dl class="stats">
+        <div><dt>Vaihe</dt><dd id="sphase">–</dd></div>
+        <div><dt>Tilannekuvan päivityksiä</dt><dd class="tnum" id="sre">0</dd></div>
+        <div><dt>Viimeksi päivitetty</dt><dd id="slast">–</dd></div>
+        <div><dt>Lähdehavaintoja</dt><dd class="tnum" id="sobs">0</dd></div>
+        <div><dt>HORIZON-signaalit</dt><dd id="ssig">–</dd></div>
+        <div><dt>Odottaa päätöstä</dt><dd id="spend">–</dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <h3>Kartan osat</h3>
+      <div id="legend"></div>
+      <p class="lgnote">Muoto kertoo, mikä piste on. Klikkaa ryhmää piilottaaksesi tai näyttääksesi sen. Viivat kulkevat kohti tavoiteltua lopputilaa.</p>
+    </section>
+    <section class="card">
+      <h3>Väri kertoo tilan</h3>
+      <div class="rag">
+        <div><i class="sw g"></i><span><b>Syvä vihreä</b>Kunnossa tai todennettu.</span></div>
+        <div><i class="sw y"></i><span><b>Keltainen</b>Liikkeessä: avoin, tieto puuttuu, ristiriitainen tai vasta johdon ilmoitus.</span></div>
+        <div><i class="sw r"></i><span><b>Punainen</b>Riski tai uhka. Mitä kirkkaampi punainen, sitä vakavampi (kriittinen kirkkain).</span></div>
+      </div>
+      <div class="redscale"><span>lievä</span><i></i><span>kriittinen</span></div>
+      <div class="marks">
+        <span><i class="sw g">✓</i>Tehty</span>
+        <span><i class="sw y">?</i>Tieto puuttuu</span>
+        <span><i class="sw hollow"></i>Ei vielä alkanut</span>
+        <span><i class="sw dash"></i>Avoin polku</span>
+        <span><i class="sw prop"></i>Ehdotettu signaali</span>
+        <span><i class="sw halo"></i>Odottaa päätöstä</span>
+      </div>
+    </section>
+    <section class="card">
+      <h3>Rajat, jotka pysyvät</h3>
+      <ul class="rules">
+        <li>Vaiheessa 2 HORIZON on valmisteltu, ei aktivoitu. Suunnitelmaa ei vielä ole.</li>
+        <li>Arvio ei ole päätös. Green light, sopimukset ja kulusitoumukset ovat erillisiä päätöksiä.</li>
+        <li>Ristiriitaa ei ratkaista valitsemalla mieluisin luku.</li>
+        <li>Aiempi tuotanto on oppi, ei Konflikti 2:n lähtötieto.</li>
+        <li>Puuttuva tieto on epävarmuutta, ei epäonnistumista.</li>
+        <li>Ei näennäisiä onnistumisprosentteja.</li>
+      </ul>
+    </section>
+    <p class="fictnote">Lähde: Konflikti 2 -aineisto vaiheet 0–2 (PRD-0006 ja PRD-0007 r2, 27.11.2026). Luottamuksellinen työversio. Päätöskortit ovat leikkikentän kokeiluja, eivät tehtyjä päätöksiä.</p>
+  </aside>
+
+  <section class="mapcol" aria-label="Tilannekuva konstellaationa">
+    <div class="mapwrap" id="mapwrap">
+      <canvas id="cv" role="img" aria-label="Konflikti 2:n tilannekuva konstellaationa: tavoiteltu lopputila keskellä, johdon tavoitteet, onnistumisen ehdot, avoimet ristiriidat, riskit, voimavarat, täydennystoimet, ehdotetut HORIZON-signaalit ja ulkoiset toimijat kehinä sen ympärillä. Käytä hakukenttää tai tapahtumalistaa pisteiden avaamiseen."></canvas>
+      <div class="mbadge" id="mbadge"></div>
+      <div class="mtools">
+        <input class="search" id="search" list="nodelist" placeholder="Etsi pistettä…" aria-label="Etsi kartan pistettä">
+        <datalist id="nodelist"></datalist>
+        <button id="zin" aria-label="Lähennä" title="Lähennä">+</button>
+        <button id="zout" aria-label="Loitonna" title="Loitonna">−</button>
+        <button id="zfit" class="fit" title="Näytä koko kartta">Sovita</button>
+      </div>
+      <div class="banner" id="banner" hidden></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="hint" id="hint">
+        <h2>Konflikti 2 nyt: vaihe 2</h2>
+        <p>Suunnitelmaa ei vielä ole. Kartta näyttää <b>tilannekuvan</b>, jonka päälle vaihtoehdot ja toteutussuunnitelma rakennetaan. Keskellä on tavoiteltu lopputila työmuotoiluna.</p>
+        <p><b style="color:#FF4D4D">Punaiset</b> kolmiot ovat riskejä, kirkkaimmat kriittisiä. <b style="color:#FACC15">Keltaiset</b> viisikulmiot ovat avoimia ristiriitoja. Katkoviivaiset renkaat ovat <b>HORIZONin ehdotettuja signaaleja</b>: ne odottavat aktivointia.</p>
+        <p>Johdon kolme päätöstä odottavat oikealla. Voit kokeilla niitä tai katsoa, miten kuva rakentui 26.10. alkaen.</p>
+        <div class="row"><button class="btn pri" id="hintplay">▶ Katso, miten kuva rakentui</button><button class="btn" id="hintclose">Tutki nykytilaa</button></div>
+      </div>
+      <div class="tip" id="tip"></div>
+      <div class="detail" id="detail" hidden></div>
+      <div class="endcard" id="endcard" hidden></div>
+    </div>
+    <div class="timebar">
+      <button class="play" id="play" aria-label="Käynnistä aika"></button>
+      <div class="tdate"><b class="tnum" id="tdate"></b><span class="tnum" id="tday"></span></div>
+      <div class="slider">
+        <div class="ticks" id="ticks"></div>
+        <input type="range" id="rng" min="0" max="36" step="1" value="36" aria-label="Päivä 26.10.–1.12.2026">
+        <div class="months" id="months"></div>
+      </div>
+      <div class="seg" role="group" aria-label="Nopeus">
+        <button data-speed="1" aria-pressed="false" title="1 päivä sekunnissa">Hidas</button>
+        <button data-speed="2.5" aria-pressed="true" title="2,5 päivää sekunnissa">Normaali</button>
+        <button data-speed="6" aria-pressed="false" title="6 päivää sekunnissa">Nopea</button>
+      </div>
+      <button class="reset" id="reset" title="Palaa 1.12. ja tyhjennä kokeillut päätökset">↺ Alusta</button>
+    </div>
+  </section>
+
+  <aside class="right" id="right" aria-label="Tapahtumat ja päätökset">
+    <h2>Mitä tilannekuvaan on tullut</h2>
+    <p class="rsub">Uusin ylimpänä. Vie hiiri kortin päälle nähdäksesi, mihin se kartalla vaikuttaa.</p>
+    <div class="filters" id="filters">
+      <button data-f="all" aria-pressed="true">Kaikki<em></em></button>
+      <button data-f="dec" aria-pressed="false">Päätökset<em></em></button>
+      <button data-f="ana" aria-pressed="false">Analyysit<em></em></button>
+      <button data-f="src" aria-pressed="false">Aineisto<em></em></button>
+    </div>
+    <div id="feed"></div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+/* ===================== DATA: Konflikti 2 situation picture at phase 2 ===================== */
+const TYPES = {
+  target:{n:"Tavoiteltu lopputila",pl:"Tavoiteltu lopputila",r:24},
+  goal:{n:"Johdon tavoite",pl:"Johdon tavoitteet",r:13},
+  cond:{n:"Onnistumisen ehto",pl:"Onnistumisen ehdot",r:10},
+  effect:{n:"Haluttu vaikutus",pl:"Halutut vaikutukset",r:10},
+  asm:{n:"Avoin ristiriita tai oletus",pl:"Avoimet ristiriidat",r:8},
+  risk:{n:"Riski",pl:"Riskit",r:8},
+  opp:{n:"Mahdollisuus",pl:"Mahdollisuudet",r:8},
+  res:{n:"Voimavara",pl:"Voimavarat",r:8.5},
+  act:{n:"Täydennystoimi",pl:"Täydennystoimet",r:8.5},
+  sig:{n:"Ehdotettu HORIZON-signaali",pl:"HORIZON-signaalit",r:7.5},
+  actor:{n:"Toimija",pl:"Ulkoiset toimijat",r:15},
+  alt:{n:"Avoin tuotantopolku",pl:"Avoimet tuotantopolut",r:12},
+  dec:{n:"Päätös (kokeilu)",pl:"Päätökset",r:9}
+};
+const RING = {target:0,goal:110,dec:160,cond:200,effect:215,alt:232,asm:258,risk:305,opp:305,res:338,act:370,sig:425,actor:505};
+const ST = {
+  ok:{n:"Kunnossa"}, watch:{n:"Liikkeessä"}, bad:{n:"Kriittinen"},
+  unknown:{n:"Tieto puuttuu"}, done:{n:"Tehty"}, planned:{n:"Ei vielä alkanut"},
+  dormant:{n:"Avoin, ei valittu"}, proposed:{n:"Ehdotettu · ei aktivoitu"}
+};
+const INI = {act:"planned", alt:"dormant", sig:"proposed", goal:"watch", asm:"watch", opp:"watch"};
+const MAXD = 36, START = 36;
+
+const N = [
+ {id:"T",ty:"target",a:0,ini:"watch",l:"Lopputila (työmuotoilu)",t:"Luovasti hyväksytty, kansainvälisesti myytävä kuuden jakson sarja, jonka rahoitus-, oikeus- ja tuotantorakenne kattaa sitoumukset",d:"Tavoiteltu lopputila PRD-0006:n työmuotoiluna. Sitä ei ole vielä hyväksytty: toimitusversio, ajankohta ja taloudellinen mittari täsmennetään ennen hyväksyntää. Kaikki muut pisteet ovat kartalla siksi, että ne vaikuttavat tähän.",f:[["Omistaja","B&H (Aku ja Andrei)"],["Tila","Työmuotoilu, ei hyväksytty"],["Lähde","PRD-0006 r2 §2"]]},
+ {id:"O1",ty:"goal",a:150,l:"Laatu yli kauden 1",t:"Ensimmäistä kautta korkeampi laatu",d:"Johdon ilmoittama tavoite. Hyväksymiskriteerit sisällölle, näyttelijätyölle, kuvalle ja toimituslaadulle on vielä määriteltävä.",f:[["Ilmoittaja","Aku"],["Tarvittava näyttö","Akun ja toimivaltaisen johdon hyväksymiskriteerit"],["Asema","Johdon ilmoitus, ei hyväksytty tavoite"]]},
+ {id:"O2",ty:"goal",a:-62,l:"≥ 65 markkina-aluetta",t:"Vähintään 65 markkina-aluetta, painopiste englanninkielisissä markkinoissa",d:"Sopimuksella katetut alueet, toteutunut julkaisu ja tavoitettu yleisö ovat eri mittareita. Kauden 1 vertailuluvut vaihtelevat aineistoissa (33, yli 35, 38).",f:[["Mittari","Territoriokohtainen myynti- ja julkaisuluettelo"],["Asema","Johdon ilmoitus"]]},
+ {id:"O3",ty:"goal",a:-28,l:"Hinnat 4–5 × kausi 1",t:"Kansainväliset hinnat 4–5 kertaa ensimmäisen kauden tasolla",d:"Vertailu tarvitsee samat oikeudet, kestot, ikkunat ja alueet. Englanninkielisyyden ja tunnettujen nimien hintavaikutus on hypoteesi, ei vielä näyttöä.",f:[["Tarvittava näyttö","Vertailukelpoinen kauden 1 myynti ja uudet tarjoukset"],["Asema","Johdon ilmoitus"]]},
+ {id:"O4",ty:"goal",a:-120,l:"≈ 2 M€ nettotulos",t:"Noin 2 M€ nettotulos sijoittajapalautusten jälkeen",d:"Saaja, laskentajakso, palautukset ja jakoperuste määrittelemättä. Ilman niitä 2 M€ säilyy johdon tavoitteena, ei laskettuna ennusteena.",f:[["Tarvittava näyttö","Sopimusten mukainen tulonjako ja kassamalli"],["Asema","Johdon ilmoitus"]]},
+ {id:"O5",ty:"goal",a:92,l:"Uskottava puolustuskuva",t:"Uskottava kuva suomalaisesta puolustuskyvystä",d:"Sisällöllinen tavoite ja kumppanin resurssipäätös arvioidaan erikseen.",f:[["Tarvittava näyttö","Luova hyväksyntä ja sovitut yhteistyöehdot"],["Asema","Johdon ilmoitus"]]},
+
+ {id:"C1",ty:"cond",a:-140,l:"Rahoitus sitova ja ajoissa",t:"Noin 9 M€ rahoitusta sitovasti ja maksuehdoiltaan ajoissa",d:"Rahoituksen riittävyys ratkaistaan sen mukaan, mitkä erät voivat toteutua samassa paketissa, millä ehdoilla ja milloin rahat ovat käytettävissä. Neuvottelulistan pituus kertoo aktiivisuudesta, ei rahoituksesta.",f:[["Tavoite","9 M€ rahaa (johto)"],["Ehdolliset erät","5,45 M€, Canal+:n tavoitteella 6,25 M€"],["Sitovasti näytössä","ei yhtään erää"],["Lähde","PRD-0006 §4.2"]]},
+ {id:"C2",ty:"cond",a:-100,l:"Yhtenäinen kustannusrajaus",t:"Yksi eritelty kustannusmalli ja siihen sovitettu rahoitussuunnitelma",d:"8 M€ kustannustavoite, 9 M€ rahoitustavoite ja 11,5–15 M€ kokonaisraamit mittaavat eri asioita. Ristiriitaa ei ratkaista valitsemalla pienin kustannus ja suurin rahoitus.",f:[["Omistaja","Kiira ja talous"],["Lähde","PRD-0006 §4.1"]]},
+ {id:"C3",ty:"cond",a:18,l:"Lumijakso mahtuu kalenteriin",t:"Talven 2027 kuvaus mahtuu lumen, valon ja resurssien yhteiseen ikkunaan",d:"2.3.2027 alkava 40 päivän talvijakso päättyy ilman menetyksiäkin vasta 28.4. Johdon arvioimat 35–37 lumiriippuvaista päivää mahtuvat huhtikuuhun vain ilman menetettyjä päiviä.",f:[["Kuvausalku","2.3.2027 (suunniteltu)"],["Laskelma","arkipäivät, pääsiäispyhät vapaina"],["Lähde","PRD-0007 §5–6"]]},
+ {id:"C4",ty:"cond",a:160,l:"Kuuden jakson sisältöpaketti",t:"Kuuden jakson käsikirjoitukset ja yhtenäinen tuotannollinen purku",d:"Kolmen luetun käsikirjoituksen perusteella ei voi arvioida loppukauden kustannuksia kertomalla niiden menot kahdella.",f:[["Luettu","E1–E3 (13.11.)"],["Ilmoitettu","E4 V0"],["Puuttuu","E5–E6 nykytekstit"]]},
+ {id:"C5",ty:"cond",a:45,l:"Riittävä valmisteluaika",t:"12 viikon valmistelu ennen kuvausalkua",d:"Täysi 12 viikon jakso alkaisi 8.12.2026. Jos osastojen valmistelu alkaa tammikuun alussa, aikaa on 8 viikkoa ja 1 päivä. Ero ei yksin osoita työmäärävajetta, mutta sen kattamiseen tarvitaan näkyvä suunnitelma.",f:[["12 vk alku","8.12.2026"],["Laskentaoletus","HOD-aloitus 4.1.2027"],["Lähde","PRD-0007 §5"]]},
+ {id:"C6",ty:"cond",a:78,l:"Resurssit samaan blokkiin",t:"Lumi, näyttelijät, paikat, kalusto, työryhmä ja luvat samassa kuvausblokissa",d:"Ratkaiseva ongelma on samanaikaisuus. Yksittäisen resurssin löytyminen tai rahoituserän neuvotteleminen ei yksin poista riippuvuutta.",f:[["Lähde","PRD-0007 §1"]]},
+
+ {id:"E1",ty:"effect",a:-40,ini:"watch",l:"Ostajat tekevät tarjouksia",t:"Ostajien kiinnostus muuttuu tunnistettaviksi kaupallisiksi ehdoiksi",d:"Ostaja arvioi myös toimitusvarmuutta, roolikiinnityksiä, oikeuksia ja sopivuutta yleisölleen.",f:[["Mittari","Ostajakohtaiset tarjoukset ja toimitusedellytykset"]]},
+ {id:"E2",ty:"effect",a:-172,ini:"watch",l:"Rahoitettava sisältöpaketti",t:"Rahoitettava ja toteutettavaksi purettu sisältöpaketti",d:"Oman toimintakyvyn suurin keskeneräinen yhdistävä tekijä: käsikirjoitus, ostajan tarvitsema toimitus, budjetti, oikeudet ja resurssit yhdessä paketissa.",f:[["Lähde","PRD-0006 §7"]]},
+
+ {id:"V1",ty:"alt",a:-4,sp:1,l:"Polku A: lumijakso 2027",t:"Polku A: lumijakso talvella 2027",d:"Alkuperäinen talven 2027 toteutus, kuvausalku 2.3.2027. Avattu selvitettäväksi vaiheessa 0. Ei paremmuusjärjestystä: vertailu kuuluu vaiheeseen 3.",f:[["Avattu","15.11.2026, vaihe 0"],["Vertailtava","rahoitus, kustannus, laatu, asevoimat, myynti, ajankohtaisuus"]]},
+ {id:"V2",ty:"alt",a:14,sp:1,l:"Polku B: lumi 2028",t:"Polku B: muut kuvaukset 2027, lumikohtaukset keväällä 2028",d:"Avattu selvitettäväksi vaiheessa 0. Ei valittu eikä hylätty.",f:[["Avattu","15.11.2026, vaihe 0"]]},
+ {id:"V3",ty:"alt",a:32,sp:1,l:"Polku C: kesä–syksy",t:"Polku C: käsikirjoitus kesä–syksyolosuhteisiin",d:"Sisällön lumiriippuvuuden vähentäminen. Avattu selvitettäväksi vaiheessa 0.",f:[["Avattu","15.11.2026, vaihe 0"]]},
+
+ {id:"K01",ty:"asm",a:-156,sp:1,l:"C01 Määräpäivä 1.12. vai tammikuu",t:"C01: Rahoitus 1.12. vai ennen tammikuuta?",d:"Vaiheessa 0 asetettu rahoituksen määräpäivä 1.12. ja vaiheen 1 ilmaus sitoumuksista ennen tammikuuta ovat erillinen ratkaistava kysymys. Ratkaisee valmistelulle jäävän ajan.",f:[["Ratkaisutapa","Johdon nimenomainen määräpäiväpäätös"],["Lähde","PRD-0006 §10"]]},
+ {id:"K02",ty:"asm",a:-112,sp:1,l:"C02 8 / 9 / 11,5 / 12 / 15 M€",t:"C02: Eri kustannus- ja rahoitusluvut sekä 8 018 086 € luonnos",d:"1 M€ per jakso, 8 M€ kustannustavoite, 9 M€ rahoitustavoite, 11,5 M€ rahoitussuunnitelma, 12 M€ budjetti ja dekin noin 15 M€ kuvaavat eri kokonaisuuksia.",f:[["Ratkaisutapa","Yhteinen kustannusrajaus ja C2-purku"],["Lähde","PRD-0006 §4.1, §10"]]},
+ {id:"K03",ty:"asm",a:-98,sp:1,l:"C03 Luontoissuoritus 2,42 vs 6 M€",t:"C03: Luontoissuoritukset 2,42 M€ vai 6 M€",d:"Luontoissuorituksen nimellisarvon kasvu ei lisää käytettävissä olevaa rahaa.",f:[["Ratkaisutapa","Panoksen arvostus, saatavuus ja puuttuvan tehtävän seuraus erikseen"]]},
+ {id:"K04",ty:"asm",a:-140,sp:1,l:"C04 MTV: paketti vai aie",t:"C04: MTV:n vanha 2,25 M€ pakettitarjous ja 2 M€ aie",d:"Vanha tarjous sisältää viisi teos- tai toimituskokonaisuutta. Nykyinen 2 M€ aie on eri lähde ja eri ajankohta.",f:[["Ratkaisutapa","Nykyinen sopimus ja liitteet"]]},
+ {id:"K05",ty:"asm",a:-84,sp:1,l:"C05 Kannustimet vs 8 M€",t:"C05: Kannustinarviot ja 8 M€ kustannuspohja",d:"Jos 8 M€ olisi koko BF-budjetti, laskennallinen enimmäishyvitys olisi 1,60 M€. 1,65 ja 1,75 M€ arvioita ei saa käyttää rinnakkain.",f:[["Ratkaisutapa","BF-päätös, budjetti ja kustannuskelpoisuus"]]},
+ {id:"K06",ty:"asm",a:40,sp:1,l:"C06 12 vk vai tammikuun aloitus",t:"C06: 12 viikon valmistelu ja tammikuun HOD-aloitus",d:"Vaikuttaa kykyyn toteuttaa 2.3. aloitus.",f:[["Ratkaisutapa","Tehtäväkohtainen kapasiteetti, riippuvuudet ja muutosten vaikutus"]]},
+ {id:"K07",ty:"asm",a:12,sp:1,l:"C07 Kuvauspäivien laskentayksiköt",t:"C07: 72 pääkuvauspäivää, 40 talvi-, 35–37 lumi-, 25–30 PV-päivää; luonnoksessa 80 + B-unit ja K = 35",d:"Pää- ja erilliskuvaukset, yksiköt ja laskentaparametrit on erotettava. Mitään lukua ei korvata toisella ilman perustetta.",f:[["Lähde","PRD-0007 §5"]]},
+ {id:"K08",ty:"asm",a:170,sp:1,l:"C08 E5–6 varmentamatta",t:"C08: Jakson 4 V0 ilmoitettu, jaksojen 5–6 valmius ja tekstit varmentamatta",d:"Kuuden jakson kokonaisvaikutus on avoin. Andrein 17.11. arvion mukaan E5–6 eivät todennäköisesti ehdi tavoitepäivään.",f:[["Ratkaisutapa","Uudet tekstit, kohtausluettelo ja muutosten vaikutukset"]]},
+ {id:"K09",ty:"asm",a:138,sp:1,l:"C09 Luova kontrolli vs rahoittajat",t:"C09: Luova kontrolli ja rahoittajien hyväksymisoikeudet",d:"Viimekätinen luova päätösvalta on B&H:lla Principal Elements -rajoissa, mutta rahoittajilla voi olla hyväksymisoikeuksia.",f:[["Ratkaisutapa","Toimivalta- ja sopimusmatriisi"]]},
+ {id:"K10",ty:"asm",a:104,sp:1,l:"C10 Vahvoina esitetyt kumppanuudet",t:"C10: Vahvoina esitetyt kumppanuudet ja avoimet resurssit",d:"PV:n tehtävät ja cateringin mahdollinen sponsorointi. Myyntiväitteet eivät saa olla laajempia kuin kirjalliset päätökset.",f:[["Ratkaisutapa","Nykyinen näyttö panoksesta, ajasta, ehdoista ja vastikkeista"]]},
+ {id:"K11",ty:"asm",a:-56,sp:1,l:"C11 WBITVP:n 15.11. virstanpylväs",t:"C11: 15.11. virstanpylvään toteuma",d:"Virstanpylväs koski päivitystä ja strategiaa Content Londoniin, ei rahoituksen sulkeutumista. Arvio ei kirjaa sopimuksen päättymistä.",f:[["Ratkaisutapa","Päivitykset, viestit ja muutossopimukset"]]},
+ {id:"K12",ty:"asm",a:-126,sp:1,l:"C12 Toimitusversiot",t:"C12: Yksi kausi, useita toimitusversioita ja mahdolliset myöhemmät kuvaukset",d:"Vaikuttaa työhön, kassaan ja nettotuottoon.",f:[["Ratkaisutapa","Versioiden rajaus ja erilliskuvausten kustannuskohdistus"]]},
+
+ {id:"R01",ty:"risk",a:-150,sp:1,l:"R01 Rahoituspaketti ei sulkeudu",t:"R01 Kriittinen: rahoituspaketti ei sulkeudu",d:"Valmistelu lyhenee ja resurssit kallistuvat tai vapautuvat muille. Varhainen merkki: yhteensopivia kirjallisia ehtoja puuttuu.",f:[["Prioriteetti","kriittinen"],["Hallinta","Yksi sitoumus- ja oikeusluettelo"],["Omistaja","Andrei ja talous"]]},
+ {id:"R02",ty:"risk",a:-134,sp:1,l:"R02 Raha ei tule ajoissa",t:"R02 Kriittinen: raha ei tule ajoissa",d:"Sitoumukset syntyvät ennen maksukykyä; jälkityön maksut jatkuvat pääkuvausten jälkeen.",f:[["Prioriteetti","kriittinen"],["Hallinta","13 viikon ja koko hankkeen kassamalli"],["Omistaja","Talous"]]},
+ {id:"R03",ty:"risk",a:-106,sp:1,l:"R03 Budjetin laskentaperusta",t:"R03 Kriittinen: budjetin laajuus tai laskentaperusta puutteellinen",d:"Näennäinen rahoituskate häviää uusiin velvoitteisiin tai väärään määrään. Varhainen merkki: 8 M€ tavoite ja 8,018 M€ luonnos näyttävät yhteensopivilta ilman sisältövertailua.",f:[["Prioriteetti","kriittinen"],["Hallinta","Purun, määrien, yksiköiden ja sivukulujen tarkistus"],["Omistaja","Kiira ja talous"]]},
+ {id:"R04",ty:"risk",a:4,sp:1,l:"R04 Lumijakso ei mahdu",t:"R04 Kriittinen: lumijakso ei mahdu",d:"Siirtymät, myöhäiset paikat tai sää kuluttavat kuvausikkunaa ja lisäävät varauskuluja.",f:[["Prioriteetti","kriittinen"],["Hallinta","Kohtauskohtainen lumi-, paikka- ja resurssikalenteri"],["Omistaja","Tuotanto"]]},
+ {id:"R05",ty:"risk",a:86,sp:1,l:"R05 PV-panos tai tehtävä vajaa",t:"R05 Kriittinen: PV-panos tai sitä täydentävä tehtävä jää vajaaksi",d:"Kustannus, sisältö tai turvallinen toteutus muuttuu; tehtävä voi jäädä ilman tekijää. Varhainen merkki: kalusto tunnistettu, mutta palvelu, vastuullinen taho tai ehto avoin.",f:[["Prioriteetti","kriittinen"],["Hallinta","Tehtävä- ja resurssikohtainen varmennus"],["Omistaja","Andrei ja tuotanto"]]},
+ {id:"R06",ty:"risk",a:158,sp:1,l:"R06 Käsikirjoitusmuutos",t:"R06 Korkea: käsikirjoitusmuutos avaa jo valmistellun työn",d:"Uusi paikka, rooli tai tapahtuma muuttaa varauksia, lupia ja jatkuvuutta.",f:[["Prioriteetti","korkea"],["Hallinta","Koko sarjan purku ja muutoksen vaikutusarvio"],["Omistaja","Aku ja tuotanto"]]},
+ {id:"R07",ty:"risk",a:-46,sp:1,l:"R07 Päällekkäiset oikeudet",t:"R07 Korkea: oikeudet myydään päällekkäin",d:"Rahoituserät eivät sovi samaan pakettiin. Yksi monialuesopimus voi kuluttaa samoja oikeuksia, joita on laskettu erillisten kauppojen rahoitukseksi.",f:[["Prioriteetti","korkea"],["Hallinta","Sopimuskohtainen oikeusmatriisi"],["Omistaja","Andrei"]]},
+ {id:"R08",ty:"risk",a:-120,sp:1,l:"R08 Lisärahoitus syö nettotuoton",t:"R08 Korkea: lisärahoitus vähentää nettotuottoa",d:"Maksu kasvaa, mutta tulonjako, vastikkeet tai toimitustyö kuluttavat lisähyödyn.",f:[["Prioriteetti","korkea"],["Hallinta","Nettolaskelma ja hyväksymisehdot"],["Omistaja","Andrei ja talous"]]},
+ {id:"R09",ty:"risk",a:-174,sp:1,l:"R09 Avainroolien kapasiteetti",t:"R09 Korkea: avainroolien kapasiteetti tai jatkuvuus ei riitä",d:"Sama henkilö on pullonkaula; tehtävä, luovutus tai sijaisuus on määrittelemättä.",f:[["Prioriteetti","korkea"],["Hallinta","Työkapasiteetin, vastuiden ja jatkuvuuden täsmennys"],["Omistaja","Johto ja tuotanto"]]},
+ {id:"R10",ty:"risk",a:66,sp:1,l:"R10 Casting ei sovi kalenteriin",t:"R10 Korkea: casting ei sovi kalenteriin",d:"Kuvausblokit hajoavat ja matkat tai sopimuskulut lisääntyvät. Kiinnostus ilman päiväkohtaista saatavuutta ei riitä.",f:[["Prioriteetti","korkea"],["Omistaja","Casting ja tuotanto"]]},
+ {id:"R11",ty:"risk",a:-162,sp:1,l:"R11 Laajuus kasvaa",t:"R11 Korkea: toimitusversiot ja lisäkuvaukset kasvattavat laajuutta",d:"Jälkityö, materiaalin säilytys, oikeudet ja hyväksyntäkierrokset lisääntyvät.",f:[["Prioriteetti","korkea"],["Omistaja","Tuotanto"]]},
+ {id:"R12",ty:"risk",a:-90,sp:1,l:"R12 Vanha tieto voisi päätyä C2:een",t:"R12 Korkea riski: vanha aineisto voisi ohjata uusia päätöksiä",d:"Riski, jota prosessi on rakennettu estämään, ei nykytila. Aiempien tuotantojen (C1, Lapin sota) tietoja ei ole hyväksytty Konflikti 2:n arvoiksi. Riskin varhainen merkki on havaittu: Kiiran keskeneräisen budjettiluonnoksen rooliriveissä on Lapin sodan pohjatietoja. Ne on merkitty tarkistuskohteiksi, ja budjetti rakennetaan C2:n omasta purusta.",f:[["Prioriteetti","korkea (rekisterissä R12)"],["Havaittu merkki","LS-pohjan rivejä luonnoksessa I15 s. 4–10"],["Hallinta","Rivien alkuperätarkistus ja erillinen kustannuskohdistus"],["Omistaja","Suunnitteluvastaava ja talous"]]},
+
+ {id:"P1",ty:"opp",a:132,sp:1,l:"Münchenin sisätilat yhteen",t:"Mahdollisuus: toistuvien Münchenin sisätilojen keskittäminen",d:"Voi helpottaa tuotantoa, jos casting ja jaksokohtainen jatkuvuus sopivat yhteen. Tutkittava mekanismi, ei toteutunut hyöty."},
+ {id:"P2",ty:"opp",a:114,sp:1,l:"Asevoimien kanssa sovittu kuva",t:"Mahdollisuus: asevoimien kanssa erikseen sovittu kuva",d:"Voi tuottaa huomattavaa kuvallista arvoa, jos käyttöoikeudet ja liitettävyys sarjaan varmistetaan."},
+ {id:"P3",ty:"opp",a:-72,sp:1,l:"Maakohtainen jousto",t:"Mahdollisuus: sisällön maakohtainen jousto rahoituksen tukena",d:"Voi tukea rahoitusta, jos muutos ei avaa suhteettomasti uusia kustannuksia."},
+ {id:"P4",ty:"opp",a:-30,sp:1,l:"Tarkka myyntipaketti",t:"Mahdollisuus: tarkka myyntipaketti",d:"Ostaja näkee, mitä se saa ja milloin. Voi parantaa neuvottelua."},
+
+ {id:"H1",ty:"res",a:-178,ini:"ok",l:"B&H:n IP ja luova kokonaisuus",t:"Voimavara: B&H:n hallitsema konsepti ja luova kokonaisuus",d:"Pohja-IP säilyy WBITVP-sopimuksen mukaan B&H:lla. Haavoittuva kohta: hajautuneet versiot tai liian laaja ennakkositoumus.",f:[["Lähde","WBITVP-sopimus §8"]]},
+ {id:"H2",ty:"res",a:148,sp:1,ini:"ok",l:"Jaksot E1–E3 luettu",t:"Voimavara: jaksojen 1–3 käsikirjoitukset (versiot 13.11.)",d:"Suoraan luettu ja tarkastettu. Jakson 4 V0 on johdon ilmoitus, jaksojen 5–6 tekstejä ei ollut käytettävissä.",f:[["Luettu","13.11.2026"]]},
+ {id:"H3",ty:"res",a:-160,ini:"watch",l:"Suunnitteluryhmä",t:"Voimavara: suunnitteluryhmä (Aku, Andrei, Kiira, Sirkka)",d:"Samojen henkilöiden aika jakautuu käsikirjoituksiin, myyntiin, neuvotteluihin, luovaan valmisteluun ja hyväksyntään.",f:[["Päättävät","Aku ja Andrei"],["Avoinna","työaika, tehtävien omistajuus"]]},
+ {id:"H4",ty:"res",a:-96,sp:1,l:"Budjettiluonnos 8 018 086 €",t:"Voimavara: Kiiran C2-budjettiluonnos 8 018 086 €",d:"Keskeneräinen lähde, ei hyväksytty budjetti. Parantaa tarkastettavuutta, koska näyttää rivit ja oletukset, mutta paljastaa samalla rajauksia.",f:[["Luettu","27.11.2026"],["Varaukset","contingency 7 %, admin 5 %"],["Asema","Keskeneräinen, ei hyväksytty"]]},
+ {id:"H5",ty:"res",a:26,sp:1,ini:"watch",l:"Talvinen ympäristö",t:"Voimavara: talvinen ympäristö ja lumi",d:"Sisällöllinen erottumistekijä ja toteutuksen rajoite yhtä aikaa. Lappi–Kainuu–Kajaani ei ole yksi lumiluokka.",f:[["Lähde","PRD-0007 §6"]]},
+ {id:"H6",ty:"res",a:62,sp:1,ini:"watch",l:"Yhteensovittava osaaminen",t:"Voimavara: tuotannon yhteensovittava osaaminen",d:"Muuttaa sisällön toteutettavaksi työksi ja hallitsee muutokset. Haavoittuva kohta: työ tai turvallisuustehtävä jää ilman tekijää."},
+ {id:"H7",ty:"res",a:-146,sp:1,ini:"unknown",l:"Bridge 1,5 M€ (arvio)",t:"Voimavara: 1,5 M€ esituotannon bridge",d:"Johdon arvio tammi–helmikuun rahantarpeesta. Ei osoita koko tuotannon suurinta kassavajetta. Ehdot, vakuudet ja nostettavuus avoinna.",f:[["Asema","Arvio, neuvoteltava"]]},
+
+ {id:"A1",ty:"act",a:-82,sp:1,l:"Oppien kohdistus",t:"Täydennystoimi: 38 oppia ja 4 budjettihavaintoa kohdistettu C2:een",d:"Jokaisella opilla on C2-näyttö, vaikutuskohde, ehdotettu toimi, vastuu ja tarkistusajankohta. Opit tarkentavat riskejä; vanhoja lukuja ei siirretä C2:n lähtötiedoiksi.",f:[["Tuote","OPIT-001 r4, K2-P2-OPPISOVELTAMINEN r1"],["Valmis","27.11.2026"]]},
+ {id:"A2",ty:"act",a:-108,sp:1,l:"Budjetti C2:n omasta purusta",t:"Täydennystoimi: kustannusarvio C2:n oman sisällön ja määrien pohjalta",d:"80/35/72 päivän käsitteet, B-unit, Liettua-ryhmät, LS-pohjan korvaaminen, sivukulut ja varausten sisältö.",f:[["Vastuu","Kiira ja talous"]]},
+ {id:"A3",ty:"act",a:155,sp:1,l:"Kuuden jakson purku",t:"Täydennystoimi: nykyinen kuuden jakson purku ja osastosuunnittelu",d:"Sisältöversio, henkilö- ja resurssimäärät, lokaatiot, työkapasiteetti ja muutosvaikutukset.",f:[["Vastuu","Aku ja tuotanto"]]},
+ {id:"A4",ty:"act",a:-152,sp:1,l:"Sitoumus- ja oikeusluettelo",t:"Täydennystoimi: yksi sitoumus- ja oikeusluettelo",d:"MTV:n, Canal+:n, WBITVP:n ja muiden tarjousten ehdot, oikeudet ja päätösajat samaan näkymään. Andrein neuvotteluaineisto täydentää.",f:[["Vastuu","Andrei"]]},
+ {id:"A5",ty:"act",a:-134,sp:1,l:"Kassamalli 13 vk + koko hanke",t:"Täydennystoimi: 13 viikon ja koko hankkeen kassamalli",d:"Seurantaketju: hyväksytty budjetti → tilaus → toimitus ja lasku → maksu → jäljellä olevan työn ennuste.",f:[["Vastuu","Talous"]]},
+ {id:"A6",ty:"act",a:96,sp:1,l:"PV-tehtävien varmennus",t:"Täydennystoimi: PV:n ja Ranskan kirjalliset ehdot tehtävittäin",d:"Tarkka panos, tehtävät, vastuullinen toteuttaja, saatavuus, käyttöoikeus ja kustannus.",f:[["Vastuu","Andrei ja tuotanto"]]},
+ {id:"A7",ty:"act",a:30,sp:1,l:"Scouting joulukuussa",t:"Täydennystoimi: Akun kuvauspaikkakartoitus joulukuussa",d:"Tuotoksen on oltava soveltuvuus-, saatavuus- ja kustannusarvio, joka voidaan siirtää HODien käyttöön. Pelkkä kuvallinen kiinnostavuus ei säästä tammikuun valmistelua.",f:[["Vastuu","Aku"]]},
+ {id:"A8",ty:"act",a:2,sp:1,l:"Vaihe 3: vaihtoehtokehitys",t:"Vaihe 3: strategisten vaihtoehtojen kehittäminen (PRD-0009)",d:"Syntyi kokeillusta PP-2-päätöksestä. Polut A–C vertaillaan samoilla kustannus-, aika-, laatu- ja oikeusrajoilla.",f:[["Valtuutus","PP-2-päätös"]]},
+
+ {id:"G1",ty:"sig",a:-140,sp:1,l:"Signaali: maksuvalmius",t:"Ehdotettu signaali: käynnistyksen maksuvalmius",d:"Havaittava muutos: viikkokassa alittaa sovitun puskurin tai rahoituserän nostoehto jää täyttymättä. Johdolle: mikä sitoumus tarvitsee päätöksen ennen seuraavaa maksua.",f:[["Tila","Ehdotettu, ei aktivoitu"],["Raja-arvo","tarkennetaan lähtöversion valmistuttua"]]},
+ {id:"G2",ty:"sig",a:20,sp:1,l:"Signaali: lumiblokki",t:"Ehdotettu signaali: lumiblokin toteutettavuus",d:"Havaittava muutos: jäljellä olevat käyttökelpoiset päivät alittavat työn ja hyväksytyn varauksen. Johdolle: mihin kohtauksiin ja toimitukseen poikkeama vaikuttaa.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G3",ty:"sig",a:76,sp:1,l:"Signaali: kriittinen resurssi",t:"Ehdotettu signaali: kriittinen resurssi",d:"Havaittava muutos: varauksen tila, ajankohta tai käyttöehto muuttuu. Johdolle: mitkä kuvauspäivät riippuvat samasta resurssista.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G4",ty:"sig",a:160,sp:1,l:"Signaali: käsikirjoitusmuutos",t:"Ehdotettu signaali: käsikirjoitusmuutos",d:"Havaittava muutos: hyväksyttyyn purkuun tulee uusi paikka, rooli, kalusto tai työmäärä. Johdolle: kustannus- ja aikatauluarvion tarkistustarve.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G5",ty:"sig",a:-106,sp:1,l:"Signaali: kustannusennuste",t:"Ehdotettu signaali: kustannusennuste",d:"Havaittava muutos: sitoumukset, toteuma ja jäljellä olevan työn arvio poikkeavat raamista. Johdolle: muutoksen syy, käytettävä varaus ja tarvittava päätös.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G6",ty:"sig",a:-50,sp:1,l:"Signaali: toimitus ja oikeudet",t:"Ehdotettu signaali: toimitus ja oikeudet",d:"Havaittava muutos: uusi versio, maa, hyväksyjä tai toimitusehto vaikuttaa aiempaan suunnitelmaan.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G7",ty:"sig",a:-86,sp:1,l:"Signaali: lähtötiedon soveltuvuus",t:"Ehdotettu signaali: lähtötiedon soveltuvuus",d:"Havaittava muutos: aktiiviselle C2-riville jää toisen tuotannon sisältö tai ristiriitainen yksikkö, päiväparametri tai maaolettama.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+ {id:"G8",ty:"sig",a:-174,sp:1,l:"Signaali: työaika ja jatkuvuus",t:"Ehdotettu signaali: työaika ja jatkuvuus",d:"Havaittava muutos: työkuorma, sopimustila tai varahenkilön saatavuus ei vastaa hyväksyttyä järjestelyä.",f:[["Tila","Ehdotettu, ei aktivoitu"]]},
+
+ {id:"X1",ty:"actor",a:-150,ab:"MTV",ini:"watch",l:"MTV",t:"MTV",d:"Johdon ilmoittama 2 M€ aie; erillinen vanha viiden sisällön pakettitarjous. Nykyinen aiesopimusasiakirja puuttuu.",f:[["Tarkistettava","maksut, Suomi/Ruotsi-oikeudet, viiden sisällön rajaus"]]},
+ {id:"X2",ty:"actor",a:-127,ab:"C+",ini:"watch",l:"Canal+",t:"Canal+",d:"Aiempi 1,2 M€ tarjous ja 2 M€ tavoite. 20.11. Pariisin neuvottelun tulos ei ole aineistossa.",f:[["Tarkistettava","oikeudet, päätösehdot, neuvottelun tulos"]]},
+ {id:"X3",ty:"actor",a:-66,ab:"WB",ini:"ok",l:"WBITVP",t:"WBITVP",d:"Allekirjoitettu alueellinen yhteistyösopimus (7.10.2026): kuuden kuukauden yksinoikeus saksankielisellä markkinalla. §5 sisältää ehdollisen kompensaatiomekanismin.",f:[["Sopimus","allekirjoitettu 7.10.2026"],["Tarkistettava","esittelyt, hyväksynnät, mahdolliset kompensaatiot"]]},
+ {id:"X4",ty:"actor",a:-96,ab:"BF",ini:"watch",l:"Business Finland",t:"Business Finland ja muut kannustinrahoittajat",d:"Hyvitys enintään 25 % hyväksyttävistä Suomen kustannuksista. Maksatus jälkikäteen, vähintään 10 % loppuraportin hyväksymisen jälkeen.",f:[["Tarkistettava","tukikelpoinen pohja, päätös, maksuaika"]]},
+ {id:"X5",ty:"actor",a:84,ab:"PV",ini:"watch",l:"Puolustusvoimat",t:"Suomen Puolustusvoimat",d:"Periaatetason tuki 25.8.2026; aiempien tehtävien jatkuminen C2:ssa avoin. Periaatelupa ei vahvista kaikkien kohtausten toteutusta.",f:[["Periaatelupa","25.8.2026"],["Tarkistettava","alue, kalusto, henkilöstö, tehtävät, päivät, ehdot"]]},
+ {id:"X6",ty:"actor",a:108,ab:"FR",ini:"watch",l:"Ranskan asevoimat",t:"Ranskan asevoimat",d:"Asiantuntemus ja rajattu tuki tavoitteena. Ei sitovaa sopimusta.",f:[["Tarkistettava","panos, materiaalin oikeudet, jatkuvuus"]]},
+ {id:"X7",ty:"actor",a:-36,ab:"OS",ini:"watch",l:"Ostajat ja myyntiyhtiöt",t:"Muut kanavat ja myyntiyhtiöt",d:"Nimettyjä neuvottelukumppaneita. Todellinen tarjous, myytävät oikeudet, nettokertymä ja maksuehdot avoinna.",f:[]},
+ {id:"X8",ty:"actor",a:58,ab:"NH",ini:"watch",l:"Näyttelijät ja HODit",t:"Näyttelijät, HODit ja toimittajat",d:"Ehdokkaita ja ehdollista kiinnostusta. Tarvitaan päiväkohtainen saatavuus.",f:[]},
+ {id:"X9",ty:"actor",a:-14,ab:"KT",threat:1,sp:1,l:"Kilpaileva tuotanto",t:"Kilpaileva tuotanto",d:"Simuloitu HORIZON-testiajo nosti esiin: samat ostajat arvioivat molempia sarjoja. Julkinen tilannekuva (aikataulu, kanavat, rahoittajat) puuttuu.",f:[["Tila","tietotarve, ei muutosta"]]},
+
+ {id:"D1",ty:"dec",a:-158,sp:1,l:"Päätös: määräpäivä",t:"Päätös (kokeilu): rahoituksen määräpäivä",d:"Leikkikentän kokeilu. Todellinen päätös kuuluu B&H:n johdolle."},
+ {id:"D2",ty:"dec",a:-100,sp:1,l:"Päätös: kustannuspohja",t:"Päätös (kokeilu): vertailun kustannuspohja",d:"Leikkikentän kokeilu. Todellinen päätös kuuluu johdolle."},
+ {id:"D3",ty:"dec",a:-20,sp:1,l:"Päätös: PP-2",t:"Päätös (kokeilu): PP-2 vaihtoehtokehityksen mandaatti",d:"Leikkikentän kokeilu. Todellinen päätös kuuluu Accountable Executive -roolille."}
+];
+const EDGES = [
+ ["O1","T","cause"],["O2","T","cause"],["O3","T","cause"],["O4","T","cause"],["O5","T","cause"],
+ ["C1","T","cause"],["C2","O4","cause"],["C2","T","cause"],["C3","O1","cause"],["C3","O5","cause"],["C4","O1","cause"],["C4","E2","cause"],["C5","C3","cause"],["C5","C4","cause"],["C6","C3","cause"],
+ ["E2","C1","cause"],["E2","E1","cause"],["E1","O2","cause"],["E1","O3","cause"],
+ ["A2","C2","cause"],["A3","C4","cause"],["A3","E2","cause"],["A4","C1","cause"],["A5","C1","cause"],["A6","C6","cause"],["A7","C3","cause"],["A8","T","cause"],
+ ["A1","R12","mitig"],["A1","R05","mitig"],["A2","R03","mitig"],["A4","R07","mitig"],["A5","R02","mitig"],["A6","R05","mitig"],["A3","R06","mitig"],
+ ["H1","E2","support"],["H2","C4","support"],["H3","C5","support"],["H4","C2","support"],["H5","C3","support"],["H6","C6","support"],["H7","C1","support"],
+ ["K01","C1","support"],["K01","C5","support"],["K02","C2","support"],["K03","C2","support"],["K04","C1","support"],["K05","C1","support"],["K06","C5","support"],["K07","C3","support"],["K08","C4","support"],["K09","O1","support"],["K10","O5","support"],["K11","C1","support"],["K12","O4","support"],
+ ["R01","C1","threat"],["R02","C1","threat"],["R03","C2","threat"],["R04","C3","threat"],["R05","C6","threat"],["R05","O5","threat"],["R06","C4","threat"],["R07","E1","threat"],["R08","O4","threat"],["R09","C5","threat"],["R10","C6","threat"],["R11","O4","threat"],["R12","C2","threat"],
+ ["P1","C6","opp"],["P2","O5","opp"],["P3","C1","opp"],["P4","E1","opp"],
+ ["X1","C1","actor"],["X1","K04","actor"],["X2","C1","actor"],["X3","E1","actor"],["X3","K11","actor"],["X3","K09","actor"],["X4","K05","actor"],["X5","R05","actor"],["X5","K10","actor"],["X6","P2","actor"],["X7","E1","actor"],["X8","R10","actor"],["X9","E1","threat"],["H3","R09","actor"],
+ ["V1","C3","alt"],["V2","C3","alt"],["V3","C3","alt"],["V1","T","alt"],["V2","T","alt"],["V3","T","alt"],
+ ["G1","C1","watch"],["G2","C3","watch"],["G3","C6","watch"],["G4","C4","watch"],["G5","C2","watch"],["G6","E1","watch"],["G7","R12","watch"],["G8","R09","watch"],
+ ["D1","K01","decide"],["D1","C5","decide"],["D2","K02","decide"],["D2","C2","decide"],["D3","A8","decide"],["D3","T","decide"]
+];
+const VERB = {cause:"johtaa",support:"vaikuttaa",threat:"uhkaa",opp:"avaa",actor:"vaikuttaa",alt:"vie kohti",decide:"muutti",mitig:"hallitsee",watch:"seuraisi"};
+const TAGC = {"Aineisto":"#7DD3FC","Johdon tieto":"#FBBF24","Tieto puuttuu":"#94A3B8","Analyysi":"#B39CF0","HORIZON-testiajo":"#E879F9","Päätös":"#F2C14E"};
+const CRIT = ["R01","R02","R03","R04","R05"], HIGH = ["R06","R07","R08","R09","R10","R11"];
+const obj = (ids, v) => Object.fromEntries(ids.map(x=>[x,v]));
+
+/* Timeline: day 0 = 26.10.2026, day 36 = 1.12.2026 (today). Real events from the Konflikti 2 material.
+   The three decisions on 1.12. are playground trials: the real decisions have not been made. */
+const EV = [
+ {id:"e01",d:0,tag:"Aineisto",t:"Lähtöaineisto koottu, Execution Plan View r0.2 luonnosteltu",o:"Ensimmäinen kuva: johdon tavoitteet, toimijat ja 7.10. allekirjoitettu WBITVP-sopimus. Yhtään rahoituserää ei ole näytössä sitovasti vahvistettu.",path:[["X3","E1","O2","T"],["C1","T"]],fx:{C1:"unknown"},re:1},
+ {id:"e02",d:0,tag:"HORIZON-testiajo",crit:1,t:"Simuloitu HORIZON-testiajo löysi PV:n 25.8. päätöksen sähköpostista",o:"Periaatelupa kattaa osan harjoituksista; alusvaltausta ja osaa kalustosta ei tueta. Pelkästä kansiosta tieto olisi jäänyt pimentoon. Ajo oli simuloitu: HORIZON on valmisteltu, ei aktivoitu.",path:["X5","O5","T"],fx:{X5:"watch"}},
+ {id:"e03",d:0,tag:"HORIZON-testiajo",t:"Testiajo nosti esiin kilpailevan tuotannon",o:"Samat ostajat arvioivat molempia sarjoja. Kirjattiin tietotarpeeksi, ei muutosta.",path:["X9","E1"],spawn:["X9"],fx:{X9:"watch"}},
+ {id:"e04",d:18,tag:"Aineisto",t:"Jaksojen 1–3 käsikirjoitukset luettu (versiot 13.11.)",o:"Kolme jaksoa on nyt tarkastettua näyttöä. Jakson 4 V0 on johdon ilmoitus; jaksojen 5–6 nykytekstejä ei ole.",path:["H2","C4","O1","T"],spawn:["H2"],fx:{C4:"unknown"},re:1},
+ {id:"e05",d:20,tag:"Analyysi",t:"Vaihe 0: kolme tuotantopolkua avattiin selvitettäväksi",o:"A lumijakso 2027, B lumikohtaukset keväällä 2028, C kesä–syksyolosuhteet. Ei paremmuusjärjestystä eikä päätöstä. SFAi: ehdollinen GO vain vaiheen 1 selvitystyölle.",path:[["V1","T"],["V2","T"],["V3","T"]],spawn:["V1","V2","V3"],re:1},
+ {id:"e06",d:20,tag:"Tieto puuttuu",t:"WBITVP:n 15.11. virstanpylvään toteuma ei näy aineistossa",o:"Päivämäärän ohittuminen ei tee tapahtumasta toteutunutta eikä laiminlyöntiä. Tila on tuntematon.",path:["X3","E1"],fx:{X3:"unknown"}},
+ {id:"e07",d:22,tag:"Johdon tieto",t:"Johto: 72 kuvauspäivää, joista 40 talvella ja 35–37 aidosti lumiriippuvaisia",o:"Lisäksi 25–30 PV-riippuvaista päivää. Luvut ovat johdon ilmoituksia 17.11., eivät hyväksytty päiväkalenteri.",path:["H5","C3","O1","T"],spawn:["H5"],fx:{C3:"watch"},re:1},
+ {id:"e08",d:22,tag:"Johdon tieto",crit:1,t:"PV:n tuen puuttuminen voisi maksaa jopa noin 2 M€",o:"Osittaisen tuen lisäkustannus 0,5–1 M€ (kokemusarvio). Jo 1 M€ lisäkulu käyttäisi koko 8 ja 9 M€ välisen eron.",path:["X5","R05","C6","C3","O1","T"],spawn:["R05"],fx:{R05:"watch"},re:1},
+ {id:"e09",d:23,tag:"Analyysi",crit:1,t:"Vaihe 1: neljä kriittistä riippuvuutta tunnistettu",o:"Rahoitus, käsikirjoitukset, talvikuvaus ja tuotannon kapasiteetti. 4/6 jaksoa V0-tilassa, 1.12. tavoite säilyy. Suositus: jatkosuunnittelu, ei tuotantolupaa.",path:[["R01","C1","T"],["R04","C3","O1","T"],["R06","C4","O1"],["R09","C5","C3"]],spawn:["R01","R02","R04","R06","R09","K01","K06","K08"],fx:{R01:"watch",R02:"watch",R04:"watch",R06:"watch",R09:"watch"},re:1},
+ {id:"e10",d:23,tag:"Johdon tieto",t:"Aku ja Andrei arvioivat käsikirjoitusten valmiuden eri tavoin",o:"Aku edellyttää kaikkien jaksojen tuotannollista pohjaa ja kohtausluetteloita. Ero kirjattiin avoimeksi, ei ratkaistu kenenkään puolesta.",path:["H3","C5","C4"]},
+ {id:"e11",d:25,tag:"Tieto puuttuu",t:"Pariisin neuvottelujen (Canal+) tulos ei ole aineistossa",o:"Canal+:n 2 M€ tavoite muuttaisi ehdollisen summan 5,45 → 6,25 M€. Ilman tulosta erä pysyy ehdollisena. Lukua ei arvata.",path:["X2","C1","T"],fx:{X2:"unknown"}},
+ {id:"e12",d:28,tag:"Aineisto",t:"Tietokatko: sopimus- ja käsikirjoitusnäyttö 23.11.",o:"Tämän jälkeiset neuvottelut eivät ole arviossa. Andrein neuvotteluaineisto täydentää seuraavaan revisioon.",path:[["X1","C1"],["X2","C1"]]},
+ {id:"e13",d:29,tag:"Analyysi",crit:1,t:"Strateginen ja tuotannollinen arvio r1: 12 riskiä ja 12 avointa ristiriitaa",o:"Riskit priorisoitiin vaikutuksen ja kiireen mukaan, ei todennäköisyysprosentein. Viisi on kriittisiä. Kaikki ristiriidat C01–C12 jätettiin avoimiksi.",path:[["R01","C1","T"],["R03","C2","T"],["R05","C6","C3"],["R07","E1","O2"]],
+  spawn:["R03","R07","R08","R10","R11","K02","K03","K04","K05","K07","K09","K10","K11","K12","P1","P2","P3","P4","H6","H7","A2","A3","A4","A5","A6","A7"],
+  fx:{...obj(CRIT,"bad"),...obj(HIGH,"watch"),R03:"bad"},re:1},
+ {id:"e14",d:29,tag:"Analyysi",crit:1,t:"Kalenterilaskelma: 40 talvipäivää päättyy aikaisintaan 28.4.",o:"2.3. aloitus, arkipäivät, pääsiäispyhät vapaina. Kolmen menetetyn päivän jälkeen loppu siirtyy 3.5. 35–37 lumipäivää mahtuu huhtikuuhun vain ilman menetyksiä.",path:["K07","C3","O1","T"],fx:{R04:"bad"}},
+ {id:"e15",d:29,tag:"Analyysi",t:"Valmisteluaika: tammikuun alusta jää 8 viikkoa ja 1 päivä",o:"12 viikon jakso alkaisi 8.12. Ero 27 päivää ei yksin osoita työmäärävajetta, mutta sen kattamiseen tarvitaan näkyvä suunnitelma.",path:["K06","C5","C3"],fx:{C5:"watch"}},
+ {id:"e16",d:29,tag:"Analyysi",t:"HORIZONille ehdotettiin 8 seurantasignaalia, ei aktivoitu",o:"Raja-arvot tarkennetaan, kun yhteinen lähtöversio valmistuu. Signaali alkaa toimia vasta valtuutetussa seurannassa.",path:[["G1","C1"],["G2","C3"],["G5","C2"]],spawn:["G1","G2","G3","G4","G5","G6","G7","G8"]},
+ {id:"e17",d:32,tag:"Aineisto",crit:1,t:"Kiiran budjettiluonnos luettu: 8 018 086 €",o:"Summa näyttää osuvan 8 M€ tavoitteeseen, mutta kansi ilmoittaa 80 kuvauspäivää ja B-unitin, parametri on K = 35. Tarkka summa ei vielä vahvista kustannusrajausta.",path:["H4","C2","O4","T"],spawn:["H4"],fx:{H4:"watch"},re:1},
+ {id:"e18",d:32,tag:"Analyysi",crit:1,t:"Riskin varhainen merkki: luonnoksen rooliriveissä Lapin sodan pohjatietoja",o:"Oppianalyysi tunnisti keskeneräisen budjettiluonnoksen cast- ja avustajariveistä aiemman tuotannon sisältöä. Rivejä ei hyväksytty C2-tiedoksi: ne ovat tarkistuskohteita, ja kustannusarvio rakennetaan C2:n omasta purusta. Riski R12 kirjattiin, jotta näin pysyy.",path:["R12","C2","T"],spawn:["R12"],fx:{R12:"watch"},re:1},
+ {id:"e19",d:32,tag:"Analyysi",t:"38 oppia ja 4 budjettihavaintoa kohdistettu riskeihin",o:"Opit tarkentavat, miten riskit syntyvät. Vanhoja kustannuksia, henkilöitä tai lupia ei siirretä C2:n lähtötiedoiksi.",path:[["A1","R12"],["A1","R05"]],spawn:["A1"],fx:{A1:"done"}},
+ {id:"e20",d:32,tag:"Analyysi",crit:1,t:"PV:n aiemmin hoitamat tehtävät voivat jäädä ilman tekijää",o:"C1:ssä PV:n kaksi tuottajaa hoitivat aseturvallisuutta, varauksia ja koulutusta. Tuotannon arvio: vastaavaa panosta ei todennäköisesti saada. Budjetissa on asevastaava ja kouluttaja, mutta kattavuus on osoittamatta.",path:["X5","R05","C6","C3"],fx:{R05:"bad"},re:1},
+ {id:"e21",d:32,tag:"Analyysi",t:"Vaiheen 2 tuotepari r2 ja johdon yhteenveto valmiit",o:"Viisi asiaa johdolle: budjetin vastaavuus, valmistelu ja talvi, PV:n tehtävät, kassa ja varaukset, toteuttamiskyky. Työversio, ei hyväksytty.",path:[["C2","T"],["C5","C3"],["C6","C3"],["C1","T"]],re:1},
+ {id:"e22",d:36,tag:"Tieto puuttuu",crit:1,t:"Rahoituksen määräpäivä 1.12. ja kuuden V0-käsikirjoituksen tavoite",o:"Kumpaakaan toteumaa ei ole aineistossa. Puuttuva tieto on epävarmuutta, ei epäonnistumista.",path:[["K01","C1","T"],["K08","C4","O1","T"]],fx:{K01:"unknown",K08:"unknown"}},
+ {id:"e23",d:36,tag:"Päätös",crit:1,key:"deadline",who:"B&H:n johto (Aku ja Andrei)",t:"Kokeile: miten rahoituksen määräpäivä ratkaistaan (C01)?",o:"Päätös ratkaisee, paljonko valmisteluaikaa jää. Tämä on leikkikentän kokeilu: todellista päätöstä ei ole tehty.",path:["K01","C5","C3"],
+  opts:[
+   {v:"dec1",l:"Pidetään 1.12. ja täysi 12 viikon valmistelu",c:"Talvi 2027 edellyttää kirjallisia sitoumuksia ja bridge-ehtoja heti. Valmistelu alkaisi 8.12.",fx:{K01:"ok",K06:"ok",C5:"watch",R02:"bad"},diff:["C01 ratkaistu: määräpäivä 1.12.","Valmistelu alkaisi 8.12.: sitoumukset ja bridge-ehdot tarvitaan nyt","Ehdotettu signaali ”maksuvalmius” saa ensimmäisen raja-arvon"]},
+   {v:"jan",l:"Määräpäivä ennen tammikuuta, lyhyempi valmistelu",c:"Valmistelulle jää noin 8 viikkoa. Ero katetaan varhaisella työllä, joka on osoitettava.",fx:{K01:"ok",K06:"watch",R09:"bad",A7:"watch"},diff:["C01 ratkaistu: määräpäivä ennen tammikuuta","Valmistelu 4.1.–2.3.: 8 vk + 1 pv (laskentaoletus)","Riski ”avainroolien kapasiteetti” nousi kriittiseksi","Joulukuun scoutingista tuli ehto, ei pelkkä toive"]},
+   {v:"spend",l:"Aloitetaan valmistelu ja sitoumukset ilman rahoitusta",c:"Kulusitoumukset ovat erillinen toimivaltapäätös, eivät tämän portin asia.",blocked:1}
+  ],dspawn:["D1"],dpath:["D1","K01","C1","T"]},
+ {id:"e24",d:36,tag:"Päätös",crit:1,key:"base",who:"Johto, Kiira ja talous",t:"Kokeile: mihin kustannuspohjaan vaihtoehtoja verrataan (C02)?",o:"Vaihtoehtojen vertailu tarvitsee yhden laskentaperustan. HORIZON ei valitse sitä itse.",path:["K02","C2","T"],
+  opts:[
+   {v:"own",l:"Rakennetaan pohja C2:n omasta purusta",c:"Luonnoksen rivit kohdistetaan C2:n rooleihin, päiviin ja maihin. Hitaampi, mutta jäljitettävä.",fx:{K02:"ok",K07:"ok",R12:"ok",A2:"watch"},diff:["C02 ja C07 rajattu: yksi laskentaperusta, päivät samassa yksikössä","Riski ”vanha aineisto ohjaa” laski lieväksi","Kiiran luonnos säilyy lähteenä, ei hyväksyttynä budjettina"]},
+   {v:"draft",l:"Käytetään 8 018 086 € luonnosta sellaisenaan",c:"Nopea, mutta Lapin sodan rivit ja ristiriitaiset päiväparametrit jäävät vertailuun.",fx:{K02:"watch",R12:"bad"},diff:["Vertailu nopeutuu","Riski ”vanha aineisto ohjaa” nousi kriittiseksi","Päiväluvut 80 / 72 / 35 jäävät ristiriitaisiksi"]},
+   {v:"approve",l:"Hyväksytään 8 018 086 € budjetiksi",c:"Budjetin hyväksyntä ja kulusitoumukset ovat erillinen päätös, eivät vaiheen 2 asia.",blocked:1}
+  ],dspawn:["D2"],dpath:["D2","C2","T"]},
+ {id:"e25",d:36,tag:"Päätös",crit:1,key:"pp2",who:"Accountable Executive (B&H)",t:"Kokeile: annetaanko mandaatti vaihtoehtokehitykseen (PP-2)?",o:"Edellytys: avoimet oletukset ratkaistu tai rajattu, selvityksille omistajat ja vertailun rajat sovittu.",path:[["V1","T"],["V2","T"],["V3","T"]],
+  opts:[
+   {v:"go",l:"Hyväksytään tuotepari ja annetaan mandaatti ehdoin",c:"Vaihe 3 alkaa. Avoimet ristiriidat kulkevat mukana rajattuina, omistajat nimettynä.",fx:{K03:"ok",K04:"ok",K05:"ok",K09:"ok",K10:"ok",K11:"ok",K12:"ok",A8:"planned"},spawn:["A8"],diff:["Vaihe 3 (PRD-0009): polut A–C vertaillaan samoilla rajoilla","Jäljellä olevat ristiriidat rajattu, jokaisella omistaja","HORIZON pysyy valmisteltuna: aktivointi vasta toteutusvaltuutuksella"]},
+   {v:"back",l:"Palautetaan täydennettäväksi Andrein aineistolla",c:"Rahoituksen tila (C04, C11) päivitetään ensin. Vaihtoehtokehitys siirtyy.",fx:{},diff:["Tuotepari r3 Andrein neuvotteluaineistolla","Rahoituksen tila päivitetään ennen vertailua","Vaihtoehtokehitys siirtyy myöhemmäksi"]},
+   {v:"green",l:"Annetaan tuotannon green light",c:"Green light, sopimukset ja kulusitoumukset ovat erillisiä toimivaltapäätöksiä.",blocked:1}
+  ],dspawn:["D3"],dpath:["D3","A8","T"]}
+];
+const DEC_OF = {D1:["e23"],D2:["e24"],D3:["e25"]};
+const PEND_N = {deadline:"Rahoituksen määräpäivä",base:"Kustannuspohja",pp2:"PP-2 mandaatti"};
+
+/* Source observations: every particle is a real item of the evidence base, dated by its source. */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd = mulberry32(20261201);
+const pick = a => a[Math.floor(rnd()*a.length)];
+const OBS = [
+ ["X3",-19,"WBITVP-sopimus","asiakirja","Sopimus allekirjoitettu 7.10.: 6 kk yksinoikeus saksankielisellä markkinalla"],
+ ["X3",-19,"WBITVP-sopimus","asiakirja","§5: ehdollinen kompensaatio vaihtoehtoisessa rahoituksessa"],
+ ["H1",-19,"WBITVP-sopimus","asiakirja","§8: pohja-IP säilyy B&H:lla"],
+ ["K09",-19,"WBITVP-sopimus","asiakirja","Viimekätinen luova päätösvalta B&H:lla Principal Elements -rajoissa"],
+ ["X5",-62,"PV:n päätös 25.8.","asiakirja","Periaatelupa: osa harjoituspäivistä tuettu"],
+ ["X5",-62,"PV:n päätös 25.8.","asiakirja","Alusvaltaus ja osa kalustosta ei tuettu"],
+ ["X1",0,"HORIZON-testiajo","testiajo","B&H:n tarjous MTV:lle 31.5., vastausta ei näytössä"],
+ ["X9",0,"HORIZON-testiajo","testiajo","Kilpaileva tuotanto: julkinen tilannekuva puuttuu"],
+ ["K10",0,"HORIZON-testiajo","testiajo","Markkinadekki: ”in partnership with” laajempi kuin PV:n päätös"],
+ ["X7",0,"HORIZON-testiajo","testiajo","Content London tulossa: dekki ja overview käytössä"],
+ ["X4",0,"HORIZON-testiajo","testiajo","BF-ehtosivu päivitetty 3/2025: tuoreus heikentynyt"],
+ ["H2",18,"Käsikirjoitus I09","asiakirja","Jakso 1 luettu"],["H2",18,"Käsikirjoitus I10","asiakirja","Jakso 2 luettu"],["H2",18,"Käsikirjoitus I11","asiakirja","Jakso 3 luettu"],
+ ["O1",18,"Käsikirjoitukset","asiakirja","Saamenkieliset osuudet vaativat kielellistä ja kulttuurista osaamista"],
+ ["C4",18,"Käsikirjoitukset","asiakirja","Münchenin toistuvat sisätilat useassa jaksossa"],
+ ["K01",20,"Vaihe 0 r2","johdon tieto","Rahoituksen määräpäivä 1.12. talvikuvauksille"],
+ ["C1",20,"Vaihe 0 r2","laskelma","Laskennallinen puute 3,55 M€ 9 M€ tavoitteeseen"],
+ ["X4",20,"Vaihe 0 r2","johdon tieto","Verokannustimet maksetaan jälkikäteen 3–5 erässä"],
+ ["H5",22,"Johdon tieto 17.11.","johdon tieto","72 kuvauspäivää + erilliskuvaukset"],
+ ["C3",22,"Johdon tieto 17.11.","johdon tieto","40 talvipäivää, joista 35–37 lumiriippuvaisia"],
+ ["X5",22,"Johdon tieto 17.11.","johdon tieto","25–30 PV-riippuvaista kuvauspäivää"],
+ ["X1",22,"Johdon tieto 17.11.","johdon tieto","MTV: 2 M€ aie"],
+ ["X2",22,"Johdon tieto 17.11.","johdon tieto","Canal+: aiempi 1,2 M€ tarjous, tavoite 2 M€"],
+ ["H7",22,"Johdon tieto 17.11.","johdon tieto","1,5 M€ bridge tammi–helmikuulle (arvio)"],
+ ["K08",22,"Johdon tieto 17.11.","johdon tieto","E5–6 eivät todennäköisesti ehdi 1.12. (Andrei)"],
+ ["O4",22,"Johdon tieto 17.11.","johdon tieto","≈ 2 M€ nettotulos: laskentatapa vahvistamatta"],
+ ["X6",22,"Johdon tieto 17.11.","johdon tieto","Ranska: asiantuntemus ja rajattu tuki tavoitteena"],
+ ["X4",29,"Business Finland W01","julkinen","Hyvitys enintään 25 % hyväksyttävistä Suomen kuluista"],
+ ["X4",29,"Business Finland W01","julkinen","Vähintään 25 % ulkomaista yksityistä rahoitusta"],
+ ["X4",29,"Business Finland W02","julkinen","Vähintään 10 % maksetaan loppuraportin jälkeen"],
+ ["X7",29,"EAO 2026 (W03)","julkinen","Eurooppalaisten fiktionimikkeiden määrä −5 % (2024)"],
+ ["X7",29,"EAO 2026 (W03)","julkinen","Streamereiden panostuksesta 58 % Britanniaan ja Espanjaan"],
+ ["H5",29,"Ilmatieteen laitos (W04)","julkinen","Etelässä lumi poistuu tyypillisesti maalis–huhtikuun vaihteessa"],
+ ["H5",29,"Ilmatieteen laitos (W04)","julkinen","Pohjoisimmassa Lapissa lumi kestää toukokuun loppupuolelle"],
+ ["C3",29,"PRD-0007 §5","laskelma","40 kuvauspäivää valmis aikaisintaan 28.4."],
+ ["C3",29,"PRD-0007 §5","laskelma","Huhtikuun loppuun mahtuu 42 arkipäivää ilman menetyksiä"],
+ ["C5",29,"PRD-0007 §5","laskelma","4.1.→2.3. on 8 viikkoa ja 1 päivä"],
+ ["K05",29,"PRD-0006 §4.3","laskelma","1,65 M€ kannustin vaatii vähintään 8,25 M€ kokonaisbudjetin"],
+ ["K03",29,"Markkinadekki I08","asiakirja","Noin 15 M€ josta implikoitu luontoissuoritus 6 M€"],
+ ["O2",29,"Kauden 1 aineistot","asiakirja","Markkinaluvut 33 / yli 35 / 38 eri määritelmin"],
+ ["K02",29,"PRD-0006 §4.1","laskelma","Sopimusliitteen 9,08 M€ ja 9 M€ tavoitteen ero 80 000 €"],
+ ["H4",32,"Budjettiluonnos I15","asiakirja","Kansi: 80 kuvauspäivää + B-unit"],
+ ["H4",32,"Budjettiluonnos I15","asiakirja","Parametri K = 35, VI = 7"],
+ ["H4",32,"Budjettiluonnos I15","asiakirja","Contingency 501 130 € (7 %), admin 357 950 € (5 %)"],
+ ["H4",32,"Budjettiluonnos I15","asiakirja","Liettua-ryhmät 1 073 804 € ja 150 000 €"],
+ ["H4",32,"Budjettiluonnos I15","asiakirja","Catering 368 296 € (150 hlö × 80 pv × 25 €)"],
+ ["K07",32,"Budjettiluonnos I15","asiakirja","80 / 72 / 35 päivää eri laskentayksiköissä"],
+ ["R05",32,"Budjettiluonnos I15","asiakirja","Asevastaava ja avustaja 44 500 €, trainer 6 000 €"],
+ ["H4",32,"OPIT-001 r4","historiallinen oppi","Budjettihavainto B-01: LS-pohjan rooli- ja avustajarivit"],
+ ["R03",32,"OPIT-001 r4","historiallinen oppi","Budjettihavainto B-02: kustannusrakenteen vertailukohta"],
+ ["R03",32,"OPIT-001 r4","historiallinen oppi","Budjettihavainto B-03: kustannusrakenteen vertailukohta"],
+ ["R03",32,"OPIT-001 r4","historiallinen oppi","Budjettihavainto B-04: kustannusrakenteen vertailukohta"]
+];
+const LESSON = {1:"R06",2:"R06",3:"R04",4:"R10",5:"R11",6:"R04",7:"R04",8:"R04",9:"R03",10:"R03",11:"R03",12:"R03",13:"R05",14:"A5",15:"R03",16:"H6",17:"R01",18:"R02",19:"R02",20:"R08",21:"R01",22:"R09",23:"R09",24:"R09",25:"R09",26:"R09",27:"R09",28:"R10",29:"R04",30:"R04",31:"R04",32:"R05",33:"R05",34:"K10",35:"R05",36:"H6",37:"R12",38:"R12"};
+const THEME = {R06:"myöhäinen muutos avasi sovittuja varauksia",R04:"kalenteri, siirtymät tai sää kuluttivat kuvausikkunaa",R10:"näyttelijäesto hajotti kuvausblokin",R11:"lisäkuvaukset ja versiot kasvattivat työtä",R03:"laskentayksikkö tai rivin kattavuus epäselvä",R05:"PV:n tuottajat hoitivat ase- ja kalustotehtäviä",A5:"sitoumusseuranta ja kassamalli puutteellisia",H6:"tehtävän jatkuvuus ja tiedon luovutus",R01:"rahoitustavoite alittui",R02:"maksut ennen rahoituksen saapumista",R08:"lisähyöty kului vastikkeisiin",R09:"avainroolin muutos ja työkuorma",K10:"muonituksen sponsorointi oli historiallinen järjestely",R12:"aiemman tuotannon tieto samassa seurannassa"};
+Object.entries(LESSON).forEach(([k,par]) => OBS.push([par,32,"OPIT-001 r4","historiallinen oppi",`Oppi O-${String(k).padStart(2,"0")}: ${THEME[par]} (C1/LS, oppi, ei C2-tieto)`]));
+
+/* ===================== helpers ===================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const WD = ["su","ma","ti","ke","to","pe","la"];
+const dateOf = d => new Date(2026,9,26+d);
+const fmtS = d => { const x=dateOf(d); return `${x.getDate()}.${x.getMonth()+1}.`; };
+const fmtW = d => { const x=dateOf(d); return `${WD[x.getDay()]} ${x.getDate()}.${x.getMonth()+1}.`; };
+const fmtF = d => fmtW(d)+"2026";
+const phaseOf = d => d < 22 ? "Vaihe 0" : d < 28 ? "Vaihe 1" : "Vaihe 2";
+const RGB = {};
+const rgba = (h,a) => { const c = RGB[h] || (RGB[h] = [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+const TAU = Math.PI*2;
+
+/* ===================== graph build ===================== */
+const nodes = N.map(n => ({...n, kind:"core", r:TYPES[n.ty].r, ph:rnd()*TAU, born:-1e9}));
+const byId = Object.fromEntries(nodes.map(n=>[n.id,n]));
+const edges = EDGES.map(([s,t,k]) => ({s,t,k,a:byId[s],b:byId[t],key:s+">"+t,h:rnd()}));
+const OUT = {}, IN = {};
+edges.forEach(e => { (OUT[e.s] ||= []).push(e); (IN[e.t] ||= []).push(e); });
+const edgeBetween = (a,b) => edges.find(e=>(e.s===a&&e.t===b)) || edges.find(e=>(e.s===b&&e.t===a));
+
+const parts = OBS.map(([par,day,src,cls,text],i) => ({id:"p"+i, kind:"p", par, text, src, cls, day, r:1.7+rnd()*0.9, dist:14+rnd()*30, ph:rnd()*TAU, born:-1e9}));
+
+/* layout: concentric orbits around the target, sectors from seed angles, then a force pass */
+nodes.forEach(n => { const a = n.a*Math.PI/180, R = RING[n.ty]; n.sx = R*Math.cos(a); n.sy = R*Math.sin(a); n.x = n.sx; n.y = n.sy; });
+parts.forEach(p => { const q = byId[p.par], a = rnd()*TAU; p.x = q.x + Math.cos(a)*p.dist; p.y = q.y + Math.sin(a)*p.dist; });
+byId.T.fx = 0; byId.T.fy = 0;
+const simNodes = nodes.concat(parts);
+const simLinks = edges.map(e=>({source:e.s,target:e.t,k:e.k})).concat(parts.map(p=>({source:p.id,target:p.par,k:"obs",dist:p.dist})));
+const sim = d3.forceSimulation(simNodes)
+  .force("link", d3.forceLink(simLinks).id(d=>d.id).distance(l => l.k==="obs" ? l.dist : l.k==="actor" ? 120 : 80).strength(l => l.k==="obs" ? 0.8 : 0.08))
+  .force("charge", d3.forceManyBody().strength(d => d.kind==="p" ? -5 : d.ty==="target" ? -700 : -240).distanceMax(300))
+  .force("radial", d3.forceRadial(d => d.kind==="p" ? 0 : RING[d.ty], 0, 0).strength(d => d.kind==="p" ? 0 : 0.55))
+  .force("x", d3.forceX(d => d.sx || 0).strength(d => d.kind==="p" ? 0 : 0.08))
+  .force("y", d3.forceY(d => d.sy || 0).strength(d => d.kind==="p" ? 0 : 0.08))
+  .force("collide", d3.forceCollide(d => d.kind==="p" ? d.r+1.4 : d.r+9).iterations(2))
+  .stop();
+for (let i=0;i<380;i++) sim.tick();
+
+/* ===================== state ===================== */
+const S = {day:START, dec:{}, sel:null, hover:null, cardHL:null, chain:null, hide:new Set(), filter:"all", speed:2.5, D:null, wasPlaying:false, flashEv:null};
+
+function metrics(st, show){
+  let crit = 0, open = 0, gaps = 0, risks = 0;
+  for (const n of N){
+    if (n.sp && !show.has(n.id)) continue;
+    const s = st[n.id];
+    if (n.ty==="risk"){ risks++; if (s==="bad") crit++; }
+    if (n.ty==="asm" && s!=="ok") open++;
+    if (s==="unknown") gaps++;
+  }
+  return {crit, open, gaps, risks};
+}
+function derive(day){
+  const st = {}; N.forEach(n => st[n.id] = n.ini || INI[n.ty] || "ok");
+  const show = new Set(N.filter(n=>!n.sp).map(n=>n.id));
+  let re = 0, pending = null;
+  const fired = [];
+  for (const e of EV){
+    if (e.d > day) break;
+    const rec = {e, m0:metrics(st,show)};
+    (e.spawn||[]).forEach(id=>show.add(id));
+    Object.assign(st, e.fx||{});
+    if (e.re) re++;
+    rec.m1 = metrics(st,show);
+    if (e.key){
+      const v = S.dec[e.key];
+      if (!v){ pending = e; fired.push(rec); break; }
+      const o = e.opts.find(o=>o.v===v);
+      rec.o = o; rec.g0 = rec.m1;
+      (o.spawn||[]).forEach(id=>show.add(id)); (e.dspawn||[]).forEach(id=>show.add(id));
+      Object.assign(st, o.fx||{}); rec.g1 = metrics(st,show); re++;
+    }
+    fired.push(rec);
+  }
+  return {st, show, m:metrics(st,show), re, pending, fired, day};
+}
+const mtxt = (a,b) => `kriittisiä riskejä ${a.crit===b.crit?b.crit:a.crit+" → "+b.crit} · avoimia ristiriitoja ${a.open===b.open?b.open:a.open+" → "+b.open}`;
+
+/* Colour = status. Deep green: OK or verified. Yellow: moving / open / data missing. Red: risk or threat, brighter = more serious. Shape = type. */
+const GREEN = "#16A34A", YELLOW = "#FACC15", REDS = ["#C98282","#F04848","#FF1A1A"], SEVN = ["lievä","korkea","kriittinen"];
+function sevS(n, st){ const s = st[n.id]; if (n.ty==="risk" || n.threat) return s==="bad" ? 3 : s==="watch" ? 2 : 1; return s==="bad" ? 3 : 0; }
+function colS(n, st){ const sv = sevS(n, st); if (sv) return REDS[sv-1]; const s = st[n.id]; return (n.ty==="dec" || s==="watch" || s==="unknown") ? YELLOW : GREEN; }
+const sevOf = n => sevS(n, S.D.st), colOf = n => colS(n, S.D.st);
+function stName(n){ const st = S.D.st[n.id], sv = sevOf(n); if (n.ty==="risk") return "Riski: " + SEVN[sv-1]; if (n.threat) return "Uhka: " + SEVN[sv-1]; if (n.ty==="dec") return "Päätös kokeiltu"; return ST[st].n; }
+const polyPts = (cx,cy,r,k,rot) => Array.from({length:k}, (_,i) => { const a = rot + i*TAU/k; return [cx+Math.cos(a)*r, cy+Math.sin(a)*r]; });
+const starPts = (cx,cy,r) => Array.from({length:8}, (_,i) => { const a = -Math.PI/2 + i*Math.PI/4, q = i%2 ? r*0.42 : r*1.18; return [cx+Math.cos(a)*q, cy+Math.sin(a)*q]; });
+function shapeSVG(ty){
+  const f = 'fill="#AEB8D3"', pts = a => a.map(p=>p.map(v=>v.toFixed(1)).join(",")).join(" ");
+  const inner = {
+    target:`<circle cx="8" cy="8" r="4.6" ${f}/><circle cx="8" cy="8" r="7" fill="none" stroke="#AEB8D3" stroke-width="1.2"/>`,
+    goal:`<circle cx="8" cy="8" r="4.4" ${f}/><circle cx="8" cy="8" r="6.6" fill="none" stroke="#AEB8D3" stroke-width="1"/>`,
+    cond:`<circle cx="8" cy="8" r="5.4" ${f}/>`, effect:`<circle cx="8" cy="8" r="4.4" ${f}/>`,
+    act:`<rect x="2.8" y="2.8" width="10.4" height="10.4" rx="3" ${f}/>`,
+    asm:`<polygon points="${pts(polyPts(8,8.4,6.4,5,-Math.PI/2))}" ${f}/>`,
+    risk:`<polygon points="8,1.6 14.6,13.6 1.4,13.6" ${f}/>`,
+    opp:`<polygon points="${pts(starPts(8,8,6.8))}" ${f}/>`,
+    res:`<rect x="1.2" y="4.4" width="13.6" height="7.2" rx="3.6" ${f}/>`,
+    sig:`<circle cx="8" cy="8" r="5.8" fill="none" stroke="#AEB8D3" stroke-width="1.3" stroke-dasharray="2.2 1.8"/><circle cx="8" cy="8" r="2.2" ${f}/>`,
+    actor:`<circle cx="8" cy="8" r="5.8" fill="none" stroke="#AEB8D3" stroke-width="1.8"/>`,
+    alt:`<polygon points="${pts(polyPts(8,8,6.6,6,0))}" ${f}/>`,
+    dec:`<polygon points="8,1.2 14.8,8 8,14.8 1.2,8" ${f}/>`,
+    obs:`<circle cx="8" cy="8" r="2.2" fill="#A9B8E6"/>`
+  }[ty];
+  return `<svg viewBox="0 0 16 16" aria-hidden="true">${inner}</svg>`;
+}
+const pathsOf = e => !e.path ? [] : Array.isArray(e.path[0]) ? e.path : [e.path];
+const nodesOfEv = (e, rec) => { const s = new Set(); pathsOf(e).flat().forEach(x=>s.add(x)); Object.keys(e.fx||{}).forEach(x=>s.add(x)); (e.spawn||[]).forEach(x=>s.add(x)); if (rec && rec.o){ (e.dpath||[]).forEach(x=>s.add(x)); Object.keys(rec.o.fx||{}).forEach(x=>s.add(x)); (rec.o.spawn||[]).forEach(x=>s.add(x)); } s.delete("T"); s.add("T"); return s; };
+function stagePill(D){
+  const v = S.dec.pp2;
+  if (v==="go") return ["Mandaatti vaihtoehtokehitykseen","p-ok"];
+  if (v==="back") return ["Palautettu täydennettäväksi","p-warn"];
+  if (D.pending) return ["Odottaa johdon käsittelyä","p-warn"];
+  return [phaseOf(D.day)+": tilannekuva rakentuu","p-warn"];
+}
+
+const vis = n => (!n.sp || S.D.show.has(n.id)) && !S.hide.has(n.ty);
+const pvis = p => p.day <= S.day && !S.hide.has("obs") && vis(byId[p.par]);
+
+/* ===================== canvas ===================== */
+const cv = $("#cv"), ctx = cv.getContext("2d"), wrap = $("#mapwrap");
+let W = 800, H = 600, DPR = 1, T = d3.zoomIdentity, RK = 1;
+const nodeR = n => Math.max(n.r*RK, 3/T.k);
+const stars = Array.from({length:150}, () => ({x:rnd(), y:rnd(), r:0.3+rnd()*0.9, a:0.12+rnd()*0.45, ph:rnd()*TAU}));
+function resize(){
+  const r = wrap.getBoundingClientRect();
+  W = Math.max(1, r.width); H = Math.max(1, r.height); DPR = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+}
+const zoom = d3.zoom().scaleExtent([0.2, 6]).clickDistance(5)
+  .on("zoom", ev => { T = ev.transform; hideTip(); });
+d3.select(cv).call(zoom).on("dblclick.zoom", null);
+
+let HL = null;
+function nbr(id){
+  const ids = new Set([id]), eds = new Set();
+  (OUT[id]||[]).concat(IN[id]||[]).forEach(e => { if (vis(e.a) && vis(e.b)){ ids.add(e.s); ids.add(e.t); eds.add(e.key); } });
+  return {ids, eds};
+}
+function pathSet(rec){
+  const e = rec.e, ids = new Set(), eds = new Set();
+  const ps = pathsOf(e).slice(); if (rec.o && e.dpath) ps.push(e.dpath);
+  ps.forEach(p => { p.forEach(x=>{ if (vis(byId[x])) ids.add(x); }); for (let i=0;i<p.length-1;i++){ const ed = edgeBetween(p[i],p[i+1]); if (ed && vis(ed.a) && vis(ed.b)) eds.add(ed.key); } });
+  Object.keys(e.fx||{}).forEach(x=>{ if (byId[x] && vis(byId[x])) ids.add(x); });
+  return {ids, eds};
+}
+function chainTo(id){
+  const F = new Set([id]), B = new Set(["T"]);
+  const q1 = [id]; while (q1.length){ const x = q1.shift(); (OUT[x]||[]).forEach(e => { if (e.k==="alt" && x!==id) return; if (vis(e.b) && !F.has(e.t)){ F.add(e.t); q1.push(e.t); } }); }
+  const q2 = ["T"]; while (q2.length){ const x = q2.shift(); (IN[x]||[]).forEach(e => { if (vis(e.a) && !B.has(e.s)){ B.add(e.s); q2.push(e.s); } }); }
+  const ids = new Set([...F].filter(x=>B.has(x))); ids.add(id);
+  const eds = new Set(edges.filter(e => ids.has(e.s) && ids.has(e.t) && F.has(e.s) && vis(e.a) && vis(e.b)).map(e=>e.key));
+  return {ids, eds};
+}
+function computeHL(){
+  if (S.chain) HL = chainTo(S.chain);
+  else if (S.cardHL) HL = pathSet(S.cardHL);
+  else if (S.hover && S.hover.kind==="core") HL = nbr(S.hover.id);
+  else if (S.sel) HL = nbr(S.sel);
+  else HL = null;
+}
+
+/* pulses travel along an event's path; ripples mark arrivals */
+const pulses = [], ripples = [];
+function firePulse(e, rec, col){
+  const now = performance.now(), c = col || TAGC[e.tag] || "#fff";
+  const ps = pathsOf(e).slice(); if (rec && rec.o && e.dpath) ps.push(e.dpath);
+  ps.forEach(p => {
+    const seq = p.filter(x => vis(byId[x]));
+    if (!seq.length) return;
+    ripples.push({id:seq[0], t0:now, c});
+    if (seq.length > 1) pulses.push({seq, t0:now, hop:430, c, last:0});
+  });
+}
+const quad = (ax,ay,cx,cy,bx,by,t) => { const u = 1-t; return [u*u*ax+2*u*t*cx+t*t*bx, u*u*ay+2*u*t*cy+t*t*by]; };
+const ctrlOf = e => { const ax=e.a.dx, ay=e.a.dy, bx=e.b.dx, by=e.b.dy; return [(ax+bx)/2 - (by-ay)*0.13, (ay+by)/2 + (bx-ax)*0.13]; };
+function pointOn(a, b, t){
+  const e = edgeBetween(a, b), A = byId[a], B = byId[b];
+  if (!e) return [A.dx+(B.dx-A.dx)*t, A.dy+(B.dy-A.dy)*t];
+  const [cx,cy] = ctrlOf(e);
+  return e.s===a ? quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,t) : quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,1-t);
+}
+const easeBack = t => { const c1 = 1.70158, c3 = c1+1; return 1 + c3*Math.pow(t-1,3) + c1*Math.pow(t-1,2); };
+
+const PRI = {target:100,goal:90,alt:80,dec:78,cond:70,actor:55,effect:50,risk:47,opp:40,act:40,asm:42,res:35,sig:30};
+const THR = {target:0,goal:0,alt:0.5,dec:0.45,cond:0.5,actor:0.55,effect:0.75,risk:0.95,opp:1.1,act:1.05,asm:1.0,res:1.05,sig:1.15};
+const GUIDES = [[110,"JOHDON TAVOITTEET"],[200,"ONNISTUMISEN EHDOT"],[258,"AVOIMET RISTIRIIDAT"],[305,"RISKIT JA MAHDOLLISUUDET"],[370,"VOIMAVARAT JA TÄYDENNYSTOIMET"],[425,"EHDOTETUT HORIZON-SIGNAALIT"],[505,"ULKOISET TOIMIJAT"]];
+const GUIDE_ANG = [-90,-75,-105,90,75,105,-60,-120,60,120];
+const twCache = {};
+function rrPath(x,y,w,h,r){ ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function ptsPath(a){ a.forEach(([px,py],i) => i ? ctx.lineTo(px,py) : ctx.moveTo(px,py)); ctx.closePath(); }
+function shapePath(ty,x,y,r){
+  ctx.beginPath();
+  if (ty==="act") rrPath(x-r*0.86,y-r*0.86,r*1.72,r*1.72,r*0.36);
+  else if (ty==="risk") ptsPath(polyPts(x,y+r*0.18,r*1.25,3,-Math.PI/2));
+  else if (ty==="asm") ptsPath(polyPts(x,y+r*0.05,r*1.1,5,-Math.PI/2));
+  else if (ty==="res") rrPath(x-r*1.18,y-r*0.68,r*2.36,r*1.36,r*0.68);
+  else if (ty==="alt") ptsPath(polyPts(x,y,r*1.1,6,0));
+  else if (ty==="dec") ptsPath(polyPts(x,y,r*1.2,4,0));
+  else if (ty==="opp") ptsPath(starPts(x,y,r*1.15));
+  else ctx.arc(x,y,r,0,TAU);
+}
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function draw(now){
+  const k = T.k, D = S.D; RK = Math.pow(k, -0.35);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = "#C9D4FF";
+  for (const s of stars){
+    const x = ((s.x*W + T.x*0.03) % W + W) % W, y = ((s.y*H + T.y*0.03) % H + H) % H;
+    ctx.globalAlpha = s.a*(0.7+0.3*Math.sin(now/1100+s.ph));
+    ctx.fillRect(x, y, s.r, s.r);
+  }
+  ctx.globalAlpha = 1;
+  for (const n of nodes){ const amp = n.ty==="target" ? 0 : 1.3; n.dx = n.x + Math.sin(now*0.00042+n.ph)*amp; n.dy = n.y + Math.cos(now*0.00036+n.ph*1.3)*amp; }
+  for (const p of parts){ p.dx = p.x + Math.sin(now*0.0006+p.ph)*2.2; p.dy = p.y + Math.cos(now*0.0005+p.ph*1.7)*2.2; }
+
+  ctx.setTransform(DPR*k,0,0,DPR*k,DPR*T.x,DPR*T.y);
+  ctx.lineWidth = 1/k; ctx.setLineDash([3/k,7/k]); ctx.strokeStyle = "rgba(150,170,230,0.10)";
+  for (const [R] of GUIDES){ ctx.beginPath(); ctx.arc(0,0,R,0,TAU); ctx.stroke(); }
+  ctx.setLineDash([]);
+
+  const dimA = HL ? 0.22 : 1;
+  ctx.lineWidth = 0.7/k;
+  for (const p of parts){
+    if (!pvis(p)) continue;
+    const q = byId[p.par], on = !HL || HL.ids.has(p.par);
+    ctx.strokeStyle = on ? "rgba(169,184,230,0.11)" : "rgba(169,184,230,0.03)";
+    ctx.beginPath(); ctx.moveTo(p.dx,p.dy); ctx.lineTo(q.dx,q.dy); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "lighter";
+  for (const e of edges){
+    if (!vis(e.a) || !vis(e.b)) continue;
+    const hl = HL && HL.eds.has(e.key);
+    const col = colOf(e.a), sv = sevOf(e.a);
+    const bornA = Math.min(1, (now - Math.max(e.a.born, e.b.born))/900);
+    const base = sv>=2 ? 0.36 : (e.k==="support"||e.k==="actor"||e.k==="watch" ? 0.13 : 0.2);
+    ctx.strokeStyle = rgba(col, (hl ? 0.88 : (HL ? 0.05 : base)) * Math.max(0,bornA));
+    ctx.lineWidth = (hl ? 2 : 1)/k;
+    const dash = e.k==="watch" || e.k==="alt";
+    if (dash) ctx.setLineDash([5/k,4/k]);
+    const [cx,cy] = ctrlOf(e);
+    ctx.beginPath(); ctx.moveTo(e.a.dx,e.a.dy); ctx.quadraticCurveTo(cx,cy,e.b.dx,e.b.dy); ctx.stroke();
+    if (dash) ctx.setLineDash([]);
+    if (hl){
+      const t = ((now/1500) + e.h) % 1, [px,py] = quad(e.a.dx,e.a.dy,cx,cy,e.b.dx,e.b.dy,t);
+      ctx.fillStyle = rgba(col, 0.95); ctx.beginPath(); ctx.arc(px,py,2.2/k,0,TAU); ctx.fill();
+    }
+  }
+  for (const p of parts){
+    if (!pvis(p)) continue;
+    const on = !HL || HL.ids.has(p.par);
+    const bt = Math.min(1, (now-p.born)/700);
+    const r = Math.max(p.r*RK, 1.1/k) * (bt<1 ? 1+1.8*(1-bt) : 1);
+    ctx.fillStyle = bt<1 ? "rgba(255,255,255,0.95)" : (on ? "rgba(169,184,230,0.62)" : "rgba(169,184,230,0.10)");
+    ctx.beginPath(); ctx.arc(p.dx,p.dy,r,0,TAU); ctx.fill();
+  }
+  const pendIds = D.pending ? pathSet({e:D.pending}).ids : null;
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    drawNode(n, now, k, (!HL || HL.ids.has(n.id)) ? 1 : dimA, pendIds && pendIds.has(n.id));
+  }
+  ctx.globalCompositeOperation = "lighter";
+  for (let i=ripples.length-1;i>=0;i--){
+    const rp = ripples[i], t = (now-rp.t0)/1000; if (t>1){ ripples.splice(i,1); continue; } if (t<0) continue;
+    const n = byId[rp.id]; if (!vis(n)) continue;
+    ctx.strokeStyle = rgba(rp.c, (1-t)*0.9); ctx.lineWidth = 2.2/k;
+    ctx.beginPath(); ctx.arc(n.dx,n.dy,nodeR(n)+4/k+t*42/Math.sqrt(k),0,TAU); ctx.stroke();
+  }
+  for (let i=pulses.length-1;i>=0;i--){
+    const pu = pulses[i]; if (now < pu.t0) continue;
+    const el = (now-pu.t0)/pu.hop, hop = Math.floor(el);
+    if (hop > pu.last){ for (let j=pu.last+1;j<=Math.min(hop,pu.seq.length-1);j++) ripples.push({id:pu.seq[j], t0:now, c:pu.c}); pu.last = hop; }
+    if (hop >= pu.seq.length-1){ pulses.splice(i,1); continue; }
+    const fr = el-hop;
+    for (let j=0;j<7;j++){
+      const t = fr - j*0.05; if (t<0) break;
+      const [px,py] = pointOn(pu.seq[hop], pu.seq[hop+1], t);
+      ctx.fillStyle = rgba(pu.c, 0.9*(1-j/7));
+      ctx.beginPath(); ctx.arc(px,py,(j===0?4.2:3.2-j*0.35)/k + (j===0?1.2:0),0,TAU); ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+  drawLabels(now, k, pendIds);
+}
+
+function drawNode(n, now, k, alpha, pend){
+  const st = S.D.st[n.id] || "ok", c = colOf(n), sv = sevOf(n);
+  const bt = Math.min(1, (now-n.born)/750);
+  const r = nodeR(n) * (bt<1 ? Math.max(0.05, easeBack(bt)) : 1);
+  const x = n.dx, y = n.dy, hollow = st==="planned" || st==="dormant" || st==="proposed";
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = "lighter";
+  let gs = 2.6, ga = c===GREEN ? 0.2 : 0.3;
+  if (sv===1){ gs = 2.3; ga = 0.12; }
+  if (sv===2){ gs = 3.0; ga = 0.36; }
+  if (sv===3){ gs = 4.0 + 0.6*Math.sin(now/230); ga = 0.66; }
+  if (hollow) ga = 0.10;
+  if (n.ty==="target"){ gs = 3.4; ga = 0.45; }
+  const g = ctx.createRadialGradient(x,y,0,x,y,r*gs);
+  g.addColorStop(0, rgba(c, ga)); g.addColorStop(1, rgba(c, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,y,r*gs,0,TAU); ctx.fill();
+  if (pend){
+    const pr = r*1.25 + 6 + 4*Math.sin(now/320);
+    ctx.strokeStyle = rgba("#FDE68A", 0.8); ctx.lineWidth = 2.2/k + 0.8;
+    ctx.beginPath(); ctx.arc(x,y,pr,0,TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "source-over";
+  if (n.ty==="actor"){
+    ctx.fillStyle = "#0C1224"; ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+    ctx.strokeStyle = c; ctx.lineWidth = sv ? 2.2+sv*0.5 : 2.4; ctx.stroke();
+    ctx.fillStyle = "#DDE3F0"; ctx.font = `700 ${r*0.66}px Montserrat, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(n.ab, x, y+0.5);
+    if (st==="unknown"){ ctx.strokeStyle = YELLOW; ctx.lineWidth = 1.3; ctx.setLineDash([3,2.5]); ctx.beginPath(); ctx.arc(x,y,r+4,0,TAU); ctx.stroke(); ctx.setLineDash([]); }
+  } else if (n.ty==="sig"){
+    ctx.fillStyle = rgba(c, 0.12); ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill();
+    ctx.strokeStyle = c; ctx.lineWidth = 1.5; ctx.setLineDash([2.6,2.2]); ctx.lineDashOffset = -now/400; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    ctx.fillStyle = rgba(c, 0.85); ctx.beginPath(); ctx.arc(x,y,r*0.36,0,TAU); ctx.fill();
+  } else {
+    shapePath(n.ty, x, y, r);
+    if (hollow){
+      ctx.fillStyle = rgba(c, 0.22); ctx.fill();
+      ctx.strokeStyle = c; ctx.lineWidth = 1.5; if (st!=="planned") ctx.setLineDash([3,2.5]); ctx.stroke(); ctx.setLineDash([]);
+    } else {
+      const bg = ctx.createRadialGradient(x-r*0.3,y-r*0.35,r*0.08,x,y,r*1.2);
+      bg.addColorStop(0, sv===1 ? "rgba(255,236,236,0.6)" : sv ? "rgba(255,255,255,0.9)" : c===GREEN ? "rgba(190,255,210,0.55)" : "rgba(255,255,255,0.75)"); bg.addColorStop(0.42, c); bg.addColorStop(1, c);
+      ctx.fillStyle = bg; ctx.fill();
+      if (sv===3){ ctx.strokeStyle = "rgba(255,210,210,0.9)"; ctx.lineWidth = 1.2; ctx.stroke(); }
+    }
+    if (n.ty==="goal"){
+      ctx.strokeStyle = rgba(c, 0.6); ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x,y,r+4,0,TAU); ctx.stroke();
+    }
+    if (n.ty==="target"){
+      ctx.strokeStyle = rgba(c,0.45); ctx.lineWidth = 1.2/k + 0.4;
+      ctx.beginPath(); ctx.arc(x,y,r+9,0,TAU); ctx.stroke();
+      ctx.setLineDash([2,5]); ctx.lineDashOffset = -now/90;
+      ctx.beginPath(); ctx.arc(x,y,r+17,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    if (st==="done"){
+      ctx.strokeStyle = "#04170B"; ctx.lineWidth = Math.max(1.2, r*0.26); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x-r*0.42,y+r*0.02); ctx.lineTo(x-r*0.1,y+r*0.34); ctx.lineTo(x+r*0.45,y-r*0.32); ctx.stroke(); ctx.lineCap = "butt";
+    }
+    if (st==="unknown"){
+      ctx.fillStyle = "#2B2300"; ctx.font = `800 ${r*1.25}px Inter, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("?", x, y+0.5);
+      ctx.strokeStyle = YELLOW; ctx.lineWidth = 1.5; ctx.setLineDash([3,2.5]);
+      ctx.beginPath(); ctx.arc(x,y,r+3.5,0,TAU); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  if (S.sel===n.id){
+    const rs = n.ty==="res" ? r*1.2 : n.ty==="risk"||n.ty==="opp" ? r*1.2 : r;
+    ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1.8/k;
+    ctx.beginPath(); ctx.arc(x,y,rs+7/k+3,0,TAU); ctx.stroke();
+    ctx.setLineDash([4/k,4/k]); ctx.lineDashOffset = -now/60/k; ctx.strokeStyle = rgba("#F2C14E",0.9);
+    ctx.beginPath(); ctx.arc(x,y,rs+12/k+4,0,TAU); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawLabels(now, k, pendIds){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.font = "600 11px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const cand = [];
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    let pr = PRI[n.ty], need = THR[n.ty];
+    if (n.ty==="risk" && S.D.st[n.id]==="bad"){ pr += 12; need = Math.min(need, 0.62); }
+    if (S.sel===n.id){ pr = 1000; need = 0; }
+    else if (S.hover && S.hover.id===n.id){ pr = 900; need = 0; }
+    else if (HL && HL.ids.has(n.id)){ pr += 300; need = 0; }
+    else if (pendIds && pendIds.has(n.id)){ pr += 200; need = 0; }
+    else if (HL) need = Math.max(need, 1.6);
+    if (k < need) continue;
+    cand.push([pr, n]);
+  }
+  cand.sort((a,b) => b[0]-a[0]);
+  const placed = [];
+  for (const [, n] of cand){
+    const sx = T.applyX(n.dx), sy = T.applyY(n.dy), rs = nodeR(n)*k;
+    const w = (twCache[n.l] ||= ctx.measureText(n.l).width) + 14, h = 18;
+    const gap = n.ty==="target" ? 20*RK*k+6 : 5;
+    const spots = [[sx-w/2, sy+rs+gap], [sx-w/2, sy-rs-gap-h], [sx+rs+6, sy-h/2], [sx-rs-6-w, sy-h/2]];
+    let x = 0, y = 0, ok = false;
+    for (const [cx,cy] of spots){
+      if (cx+w < 0 || cx > W || cy > H || cy+h < 0) continue;
+      if (placed.some(p => cx < p[0]+p[2]+3 && cx+w+3 > p[0] && cy < p[1]+p[3]+2 && cy+h+2 > p[1])) continue;
+      x = cx; y = cy; ok = true; break;
+    }
+    if (!ok) continue;
+    placed.push([x,y,w,h]);
+    const on = !HL || HL.ids.has(n.id) || S.sel===n.id;
+    ctx.globalAlpha = on ? 1 : 0.4;
+    ctx.fillStyle = S.sel===n.id ? "rgba(46,36,8,0.92)" : "rgba(8,12,26,0.80)";
+    rr(x,y,w,h,9); ctx.fill();
+    ctx.strokeStyle = rgba(colOf(n), S.sel===n.id ? 0.95 : 0.5); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#E7EAF4"; ctx.fillText(n.l, x+w/2, y+h/2+0.5);
+  }
+  ctx.globalAlpha = 1;
+  if (k > 0.42 && !HL){
+    ctx.font = "600 9.5px Inter, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(160,176,225,0.32)";
+    const pts = nodes.filter(vis).map(n => [T.applyX(n.dx), T.applyY(n.dy)]);
+    for (const [R,txt] of GUIDES){
+      const hw = ctx.measureText(txt).width/2 + 10;
+      for (const ang of GUIDE_ANG){
+        const a = ang*Math.PI/180, x = T.applyX(R*Math.cos(a)), y = T.applyY(R*Math.sin(a));
+        if (x-hw < 4 || x+hw > W-4 || y < 50 || y > H-12) continue;
+        if (pts.some(([px,py]) => Math.abs(px-x) < hw+14 && Math.abs(py-y) < 26)) continue;
+        if (placed.some(p => x+hw > p[0] && x-hw < p[0]+p[2] && y+8 > p[1] && y-8 < p[1]+p[3])) continue;
+        ctx.fillText(txt, x, y); break;
+      }
+    }
+  }
+}
+
+/* ===================== hit testing, tooltip, selection ===================== */
+const tip = $("#tip");
+function hit(mx, my){
+  const [wx, wy] = T.invert([mx, my]); let best = null, bd = Infinity;
+  for (const n of nodes){
+    if (!vis(n)) continue;
+    const r = nodeR(n) + 5/T.k, d = Math.hypot(n.dx-wx, n.dy-wy);
+    if (d < r && d < bd){ best = n; bd = d; }
+  }
+  if (best) return best;
+  if (T.k > 0.8) for (const p of parts){
+    if (!pvis(p)) continue;
+    const d = Math.hypot(p.dx-wx, p.dy-wy);
+    if (d < Math.max(p.r*RK, 1.1/T.k) + 4/T.k && d < bd){ best = p; bd = d; }
+  }
+  return best;
+}
+const pdate = p => p.day < 0 ? fmtS(p.day)+"2026" : fmtS(p.day);
+function showTip(o, mx, my){
+  let h;
+  if (o.kind==="p"){ const q = byId[o.par]; h = `<b>${esc(o.text)}</b><span>Lähdehavainto ${pdate(o)} · ${esc(o.src)} · ${esc(o.cls)}</span><span>Liittyy: ${esc(q.l)}</span>`; }
+  else h = `<b>${esc(o.l)}</b><span>${TYPES[o.ty].n} · <span style="display:inline;color:${colOf(o)}">${esc(stName(o))}</span></span><span>Klikkaa avataksesi</span>`;
+  tip.innerHTML = h; tip.classList.add("show");
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = mx + 14, y = my + 14; if (x + tw > W - 8) x = mx - tw - 14; if (y + th > H - 8) y = my - th - 14;
+  tip.style.left = Math.max(6,x) + "px"; tip.style.top = Math.max(6,y) + "px";
+}
+function hideTip(){ tip.classList.remove("show"); }
+cv.addEventListener("mousemove", ev => {
+  const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const o = hit(mx, my);
+  if ((o && o.id) !== (S.hover && S.hover.id)){ S.hover = o; computeHL(); }
+  cv.style.cursor = o ? "pointer" : "";
+  if (o) showTip(o, mx, my); else hideTip();
+});
+cv.addEventListener("mouseleave", () => { S.hover = null; computeHL(); hideTip(); });
+cv.addEventListener("click", ev => {
+  const r = cv.getBoundingClientRect(), o = hit(ev.clientX - r.left, ev.clientY - r.top);
+  hint.hidden = true;
+  if (!o){ if (S.sel){ select(null); } return; }
+  select(o.kind==="p" ? o.par : o.id, false);
+});
+
+function select(id, center){
+  S.sel = id; if (!id || S.chain !== id) S.chain = null;
+  computeHL(); renderDetail();
+  if (id && center) focusNode(id);
+}
+const wideDetail = () => !det.hidden && W > 760;
+function focusNode(id, kmin){
+  const n = byId[id], k = Math.max(T.k, kmin || 1.25), off = wideDetail() ? 185 : 0;
+  const yOff = (W <= 640 && !det.hidden) ? -H*0.25 : 0;
+  d3.select(cv).transition().duration(650).call(zoom.transform, d3.zoomIdentity.translate(W/2 - off - n.x*k, H/2 + yOff - n.y*k).scale(k));
+}
+function fitTo(list, dur, maxK){
+  if (!list.length) return;
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  list.forEach(n => { const r = (n.r||2) + 14; x0=Math.min(x0,n.x-r); y0=Math.min(y0,n.y-r); x1=Math.max(x1,n.x+r); y1=Math.max(y1,n.y+r+16); });
+  const avW = W - (wideDetail() ? 385 : 0), avH = H - 70, top = 50;
+  const k = Math.max(0.2, Math.min(maxK||2, Math.min(avW/(x1-x0), avH/(y1-y0))));
+  const t = d3.zoomIdentity.translate(avW/2 - (x0+x1)/2*k, top + avH/2 - (y0+y1)/2*k - 10).scale(k);
+  if (dur) d3.select(cv).transition().duration(dur).call(zoom.transform, t); else d3.select(cv).call(zoom.transform, t);
+}
+const fitAll = dur => fitTo(nodes.filter(vis).concat(parts.filter(pvis)), dur, 1.6);
+
+/* ===================== detail panel ===================== */
+const det = $("#detail");
+function chip(id, extra){ const n = byId[id]; return `<button class="chip" data-node="${id}" style="--c:${colOf(n)}"><i></i>${extra?`<small>${esc(extra)}</small>`:""}${esc(n.l)}</button>`; }
+function lastNote(id){
+  const D = S.D;
+  for (let i=D.fired.length-1;i>=0;i--){
+    const rec = D.fired[i];
+    if (nodesOfEv(rec.e, rec).has(id) && (id!=="T" || rec.e.re || rec.e.key)) return rec;
+  }
+  return null;
+}
+function renderDetail(){
+  if (!S.sel){ det.hidden = true; det.innerHTML = ""; return; }
+  const n = byId[S.sel], ty = TYPES[n.ty], D = S.D, st = D.st[n.id], stc = colOf(n);
+  let h = `<div class="dhead"><span class="dtype" style="--c:#AEB8D3">${shapeSVG(n.ty).replace("<svg ",'<svg style="width:13px;height:13px;vertical-align:-2px;margin-right:5px" ')}${ty.n}</span><span class="dstat" style="--sc:${stc}">${esc(stName(n))}</span></div><button class="x" data-close aria-label="Sulje">×</button>`;
+  h += `<h3>${esc(n.t)}</h3><p class="ddesc">${esc(n.d||"")}</p>`;
+  if (n.id==="T"){
+    h += `<div class="dnow" style="--sc:${stc}"><b>Tilannekuva ${fmtS(D.day)}:</b> ${D.m.crit} kriittistä riskiä ${D.m.risks}:stä, ${D.m.open} avointa ristiriitaa, ${D.m.gaps} tietopuutetta. Kuva on päivitetty ${D.re} kertaa. Onnistumisprosenttia ei lasketa: ristiriidoilla on eri juurisyyt.</div>`;
+  } else if (n.ty==="dec"){
+    const recs = D.fired.filter(r => DEC_OF[n.id].includes(r.e.id) && r.o);
+    h += recs.map(r => `<div class="dnow" style="--sc:#F2C14E"><b>${esc(r.e.who)}: ${esc(r.o.l)}</b><ul class="rules" style="margin-top:4px">${r.o.diff.map(x=>`<li>${esc(x)}</li>`).join("")}<li>${esc(mtxt(r.g0,r.g1))}</li></ul></div>`).join("");
+  } else {
+    const rec = lastNote(n.id);
+    h += `<div class="dnow" style="--sc:${stc}">${rec ? `<b>${fmtS(rec.e.d)}:</b> ${esc(rec.e.t)}. ${esc(rec.e.o)}` : `<b>Ei muutoksia tilannekuvassa tähän mennessä.</b>`}</div>`;
+  }
+  if (n.f && n.f.length) h += `<dl class="facts">${n.f.map(([a,b])=>`<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join("")}</dl>`;
+  if (n.ty==="act" && st==="done") h += `<p class="warnnote">Tehty ei ole sama kuin saavutettu. Oppien kohdistus tarkentaa riskejä, mutta ei vielä poista niitä.</p>`;
+  if (n.ty==="sig") h += `<p class="warnnote">Signaali on ehdotus. HORIZON alkaa seurata sitä vasta, kun suunnitelma on hyväksytty ja toteutus valtuutettu. Silloinkin hälytys on tieto, ei lupa.</p>`;
+  if (n.ty==="alt") h += `<p class="warnnote">Polkuja ei ole asetettu paremmuusjärjestykseen. Vertailu kuuluu vaiheeseen 3 samoilla kustannus-, aika-, laatu- ja oikeusrajoilla.</p>`;
+  if (n.ty==="asm" && st!=="ok") h += `<p class="warnnote">Avoin ristiriita ei automaattisesti tarkoita lähteen virhettä. Se ratkaistaan tai hyväksytään toimivaltaisesti rajattuna epävarmuutena.</p>`;
+  const outs = (OUT[n.id]||[]).filter(e=>vis(e.b)), ins = (IN[n.id]||[]).filter(e=>vis(e.a));
+  if (outs.length) h += `<div class="dsec"><h4>Vaikuttaa näihin</h4><div class="chips">${outs.map(e=>chip(e.t, VERB[e.k]+" →")).join("")}</div></div>`;
+  if (ins.length) h += `<div class="dsec"><h4>Riippuu näistä</h4><div class="chips">${ins.map(e=>chip(e.s, VERB[e.k]+":")).join("")}</div></div>`;
+  const hist = D.fired.filter(rec => nodesOfEv(rec.e, rec).has(n.id) && (n.id!=="T" || rec.e.re || rec.e.key));
+  if (hist.length) h += `<div class="dsec"><h4>Historia</h4><ul class="hist">${hist.slice().reverse().slice(0,8).map(rec=>`<li><span>${fmtS(rec.e.d)}</span><span>${esc(rec.e.t)}${rec.o?` → <b>${esc(rec.o.l)}</b>`:""}</span></li>`).join("")}</ul></div>`;
+  const obs = parts.filter(p => p.par===n.id && p.day<=S.day).sort((a,b)=>b.day-a.day);
+  if (obs.length){
+    h += `<div class="dsec"><h4>Lähdehavainnot</h4><p class="ddesc" style="font-size:12.5px">${obs.length} havaintoa, jokainen jäljitettävissä lähteeseen.</p><ul class="obs">${obs.slice(0,5).map(p=>`<li><span>${pdate(p)}</span><span>${esc(p.text)}</span><em>${esc(p.cls)}</em></li>`).join("")}</ul></div>`;
+  }
+  if (n.id!=="T") h += `<button class="btn dbtn ${S.chain===n.id?"pri":""}" data-chain="${n.id}">${S.chain===n.id?"Piilota vaikutusketju":"Näytä vaikutusketju lopputilaan"}</button>`;
+  det.innerHTML = h; det.hidden = false;
+}
+det.addEventListener("click", ev => {
+  const c = ev.target.closest("[data-node]"); if (c){ select(c.dataset.node, true); return; }
+  if (ev.target.closest("[data-close]")){ select(null); return; }
+  const ch = ev.target.closest("[data-chain]");
+  if (ch){ const id = ch.dataset.chain; S.chain = S.chain===id ? null : id; computeHL(); renderDetail(); if (S.chain) fitTo([...HL.ids].map(x=>byId[x]), 650, 1.8); }
+});
+
+/* ===================== feed ===================== */
+const feedEl = $("#feed");
+const catOf = e => e.key ? "dec" : (e.tag==="Aineisto" || e.tag==="Johdon tieto" || e.tag==="Tieto puuttuu") ? "src" : "ana";
+let feedSig = "";
+function cardHTML(rec){
+  const e = rec.e, D = S.D, pend = D.pending===e, tc = TAGC[e.tag];
+  let h = `<article class="ev ${pend?"pending":""}" data-ev="${e.id}" style="--tc:${tc}" tabindex="0">
+    <div class="evh"><span class="tnum">${fmtW(e.d)}</span><span class="tag">${e.tag}</span>${e.crit&&!e.key?`<span class="crit">Tärkeä</span>`:""}${pend?`<span class="wait">Kokeile päätöstä</span>`:""}</div>
+    <h4>${esc(e.t)}</h4><p>${esc(e.o)}</p>`;
+  if (e.re && !e.key) h += `<div class="delta">⟳ Tilannekuva päivitettiin · ${esc(mtxt(rec.m0, rec.m1))}</div>`;
+  if (e.key){
+    h += `<div class="who">Päättää: ${esc(e.who)}</div>`;
+    if (pend) h += e.opts.map(o => o.blocked
+      ? `<button class="opt blocked" aria-disabled="true" data-blocked="1"><b>${esc(o.l)}</b><span>${esc(o.c)}</span></button>`
+      : `<button class="opt" data-dec="${e.key}" data-v="${o.v}"><b>${esc(o.l)}</b><span>${esc(o.c)}</span></button>`).join("") + `<p class="trynote">Leikkikentän kokeilu: todellista päätöstä ei ole tehty.</p>`;
+    else if (rec.o) h += `<div class="chosen">✓ Kokeiltu: ${esc(rec.o.l)}</div><div class="rerun"><b>⟳ Päätös päivitti tilannekuvan</b><ul>${rec.o.diff.map(x=>`<li>${esc(x)}</li>`).join("")}<li>${esc(mtxt(rec.g0, rec.g1))}</li></ul></div>`;
+  }
+  const ids = [...nodesOfEv(e, rec)].filter(x => x!=="T" && vis(byId[x])).slice(0,6);
+  if (ids.length) h += `<div class="chips">${ids.map(x=>chip(x)).join("")}</div>`;
+  return h + `</article>`;
+}
+function renderFeed(force){
+  const D = S.D;
+  const sig = D.fired.map(r=>r.e.id+(r.o?r.o.v:"")).join(",") + "|" + (D.pending?D.pending.id:"") + "|" + S.filter + "|" + [...S.hide].join();
+  if (!force && sig===feedSig) return;
+  feedSig = sig;
+  const list = D.fired.slice().reverse();
+  const cnt = {all:list.length, dec:0, ana:0, src:0}; list.forEach(r => cnt[catOf(r.e)]++);
+  document.querySelectorAll("#filters button").forEach(b => { b.querySelector("em").textContent = cnt[b.dataset.f]; b.setAttribute("aria-pressed", String(b.dataset.f===S.filter)); });
+  const items = list.filter(r => S.filter==="all" || catOf(r.e)===S.filter);
+  feedEl.innerHTML = items.map(cardHTML).join("") || `<p class="empty">Ei vielä tapahtumia tässä ryhmässä.</p>`;
+  if (S.flashEv){ const c = feedEl.querySelector(`[data-ev="${S.flashEv}"]`); if (c) c.classList.add("flash"); S.flashEv = null; }
+}
+const recOf = id => S.D.fired.find(r => r.e.id===id);
+feedEl.addEventListener("click", ev => {
+  const c = ev.target.closest("[data-node]"); if (c){ ev.stopPropagation(); select(c.dataset.node, true); return; }
+  const b = ev.target.closest("[data-dec]"); if (b){ decide(b.dataset.dec, b.dataset.v); return; }
+  if (ev.target.closest("[data-blocked]")){ toast("Tämä ylittää vaiheen 2 valtuudet. Kartta näyttää vaihtoehdon, mutta ei tarjoa sitä valittavaksi.", "gold", 3800); return; }
+  const card = ev.target.closest(".ev"); if (!card) return;
+  const rec = recOf(card.dataset.ev); if (!rec) return;
+  const ps = pathSet(rec); hint.hidden = true;
+  fitTo([...ps.ids].map(x=>byId[x]), 650, 1.7);
+  firePulse(rec.e, rec);
+});
+feedEl.addEventListener("keydown", ev => { if (ev.key==="Enter" && ev.target.classList.contains("ev")) ev.target.click(); });
+feedEl.addEventListener("mouseover", ev => {
+  const card = ev.target.closest(".ev"); const id = card ? card.dataset.ev : null;
+  if ((S.cardHL && S.cardHL.e.id) === id) return;
+  S.cardHL = id ? recOf(id) : null; computeHL();
+});
+feedEl.addEventListener("mouseleave", () => { S.cardHL = null; computeHL(); });
+$("#filters").addEventListener("click", ev => { const b = ev.target.closest("button"); if (!b) return; S.filter = b.dataset.f; renderFeed(true); });
+
+/* ===================== left panel ===================== */
+function renderLegend(){
+  const D = S.D, cnt = {};
+  nodes.forEach(n => { if (!n.sp || D.show.has(n.id)) cnt[n.ty] = (cnt[n.ty]||0)+1; });
+  const obsN = parts.filter(p => p.day <= S.day).length;
+  let h = Object.entries(TYPES).filter(([k])=>cnt[k]).map(([k,t]) =>
+    `<button class="lg" data-ty="${k}" aria-pressed="${!S.hide.has(k)}">${shapeSVG(k)}<span>${t.pl}</span><em>${cnt[k]}</em></button>`).join("");
+  h += `<button class="lg" data-ty="obs" aria-pressed="${!S.hide.has("obs")}">${shapeSVG("obs")}<span>Lähdehavainnot</span><em>${obsN}</em></button>`;
+  $("#legend").innerHTML = h;
+}
+$("#legend").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-ty]"); if (!b) return;
+  const k = b.dataset.ty; if (k==="target") return;
+  S.hide.has(k) ? S.hide.delete(k) : S.hide.add(k);
+  if (S.sel && !vis(byId[S.sel])) select(null);
+  computeHL(); renderLegend(); renderFeed(true); renderDetail(); updateSearch();
+});
+/* Stacked bars: how many points are red / yellow / green on each day. Shows the picture building up. */
+let sparkSig = "";
+function renderSpark(){
+  const sig = S.day + "|" + JSON.stringify(S.dec);
+  if (sig===sparkSig) return; sparkSig = sig;
+  const n = MAXD+1, bw = 240/n, top = N.filter(x=>x.ty!=="dec").length;
+  let h = "";
+  for (let d=0; d<=S.day; d++){
+    const D = d===S.day ? S.D : derive(d);
+    let r = 0, y = 0, g = 0;
+    N.forEach(x => { if (x.ty==="dec" || (x.sp && !D.show.has(x.id))) return; const c = colS(x, D.st); if (REDS.includes(c)) r++; else if (c===YELLOW) y++; else g++; });
+    const sc = 70/top, x = d*bw + 0.6, w = Math.max(1, bw-1.2);
+    let yb = 72;
+    [[g,"#16A34A"],[y,"#FACC15"],[r,"#FF3B3B"]].forEach(([v,c]) => { const hh = v*sc; yb -= hh; h += `<rect x="${x.toFixed(2)}" y="${yb.toFixed(2)}" width="${w.toFixed(2)}" height="${hh.toFixed(2)}" fill="${c}" opacity=".78"/>`; });
+  }
+  h += `<line x1="${((S.day+0.5)*bw).toFixed(2)}" x2="${((S.day+0.5)*bw).toFixed(2)}" y1="0" y2="74" stroke="#F2C14E" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".45"/>`;
+  $("#spark").innerHTML = h;
+}
+function renderStats(){
+  const D = S.D, [pt, pc] = stagePill(D);
+  $("#ldate").textContent = fmtF(S.day);
+  $("#gf").textContent = D.m.open;
+  const gp = $("#gpill"); gp.textContent = pt; gp.className = "pill " + pc;
+  $("#gsub").textContent = `${D.m.crit} kriittistä riskiä ${D.m.risks}:stä · ${D.m.gaps} tietopuutetta`;
+  $("#sphase").textContent = phaseOf(S.day);
+  $("#sre").textContent = D.re;
+  const lr = D.fired.slice().reverse().find(r => r.e.re || r.o);
+  $("#slast").textContent = lr ? `${fmtS(lr.e.d)} ${lr.o ? "päätöksen jälkeen" : ""}`.trim() : "–";
+  $("#sobs").textContent = parts.filter(p => p.day <= S.day).length;
+  const ns = N.filter(n => n.ty==="sig" && D.show.has(n.id)).length;
+  $("#ssig").textContent = ns ? `${ns} ehdotettu · 0 aktiivisena` : "ei vielä ehdotettu";
+  $("#spend").textContent = D.pending ? PEND_N[D.pending.key] : "Ei avoimia";
+  $("#spend").style.color = D.pending ? "var(--gold)" : "";
+  $("#mbadge").innerHTML = `<b class="tnum">${D.m.open}</b><span>avointa</span><span class="pill p-bad" style="margin:0">${D.m.crit} kriittistä</span><span class="tnum mre" title="Tilannekuvan päivityksiä">⟳ ${D.re}</span>`;
+  renderSpark();
+}
+
+/* ===================== timeline ===================== */
+const rng = $("#rng"), playBtn = $("#play"), banner = $("#banner"), hint = $("#hint"), endcard = $("#endcard");
+const ICON_PLAY = `<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>`, ICON_PAUSE = `<svg viewBox="0 0 16 16"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/></svg>`;
+let playing = false, dayF = START;
+function setPlay(p){
+  playing = p; playBtn.innerHTML = p ? ICON_PAUSE : ICON_PLAY; playBtn.setAttribute("aria-label", p ? "Pysäytä aika" : "Käynnistä aika");
+  $("#nowcard").classList.toggle("paused", !p);
+  $("#livetxt").textContent = p ? "Tilannekuva · aika kulkee" : "Tilannekuva · aika pysäytetty";
+}
+function shakeBanner(){ banner.classList.remove("shake"); void banner.offsetWidth; banner.classList.add("shake"); }
+function play(){
+  if (S.D.pending){
+    if (S.day >= MAXD && !Object.keys(S.dec).length){ setDay(0, false); }
+    else { shakeBanner(); toast("Päätös odottaa. Kokeile vaihtoehtoa tapahtumalistasta.", "gold", 3200); return; }
+  }
+  if (S.day >= MAXD){ showEnd(); return; }
+  hint.hidden = true; endcard.hidden = true; dayF = S.day + 0.0001; setPlay(true);
+}
+playBtn.addEventListener("click", () => playing ? setPlay(false) : play());
+$("#hintplay").addEventListener("click", () => { hint.hidden = true; S.dec = {}; setDay(0, false); fitAll(600); play(); });
+$("#hintclose").addEventListener("click", () => { hint.hidden = true; });
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  S.speed = +b.dataset.speed; document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", String(x===b)));
+}));
+rng.addEventListener("input", () => {
+  const v = +rng.value; setPlay(false); hint.hidden = true;
+  setDay(v, v > S.day && v - S.day <= 6);
+  if (S.day !== v){ rng.value = S.day; syncRange(); shakeBanner(); }
+});
+$("#reset").addEventListener("click", () => {
+  setPlay(false); S.dec = {}; S.sel = null; S.chain = null; S.cardHL = null; pulses.length = 0; ripples.length = 0; endcard.hidden = true;
+  S.D = null; setDay(START, false); computeHL(); renderDetail(); fitAll(600); toast("Palattiin 1.12. Kokeillut päätökset tyhjennettiin.", "", 2400);
+});
+function syncRange(){ rng.value = S.day; rng.style.setProperty("--p", (S.day/MAXD*100)+"%"); }
+function renderTicks(){
+  const seen = new Set();
+  $("#ticks").innerHTML = S.D.fired.map(r => {
+    if (r.e.key){ if (seen.has("dec")) return ""; seen.add("dec"); return `<span class="tick dec" style="left:${r.e.d/MAXD*100}%" title="${esc(fmtS(r.e.d)+" johdon päätökset")}"></span>`; }
+    return `<span class="tick" style="left:${r.e.d/MAXD*100}%;--tc:${TAGC[r.e.tag]}"></span>`;
+  }).join("");
+}
+$("#months").innerHTML = [[0,"loka"],[6,"marras"],[22,"V1"],[28,"vaihe 2"]].map(([d,t]) => `<span class="${t.startsWith("V")?"ph":""}" style="left:${d/MAXD*100}%">${t}</span>`).join("");
+
+let toastTimer = 0;
+const toastEl = $("#toast");
+function toast(html, cls, ms){
+  toastEl.className = "toast " + (cls||""); toastEl.innerHTML = html; void toastEl.offsetWidth; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms || 2600);
+}
+function renderBanner(){
+  const p = S.D.pending;
+  if (!p){ banner.hidden = true; return; }
+  banner.hidden = false;
+  const left = EV.filter(e => e.key && !S.dec[e.key]).length;
+  banner.innerHTML = `<span>⏸ <b>Johdon käsittely 1.12.:</b> ${esc(PEND_N[p.key])} · ${left} päätöstä kokeilematta</span><button id="gotodec">Avaa päätös</button>`;
+}
+function gotoPending(){
+  if (S.filter!=="all" && S.filter!=="dec"){ S.filter = "all"; renderFeed(true); }
+  const c = feedEl.querySelector(".ev.pending");
+  if (c){ c.scrollIntoView({behavior:"smooth", block:"center"}); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); const b = c.querySelector(".opt:not(.blocked)"); if (b) setTimeout(()=>b.focus({preventScroll:true}), 400); }
+}
+banner.addEventListener("click", ev => { if (ev.target.closest("#gotodec")) gotoPending(); });
+function showEnd(){
+  const D = S.D, nd = D.fired.filter(r=>r.o).length, ns = N.filter(n => n.ty==="sig" && D.show.has(n.id)).length;
+  const go = S.dec.pp2==="go";
+  endcard.innerHTML = `<div><h2>Tältä Konflikti 2 näyttää nyt</h2><p class="ddesc">Vaiheen 2 tilannekuva 1.12.2026: <b>${D.m.crit} kriittistä riskiä</b> ${D.m.risks}:stä ja <b>${D.m.open} avointa ristiriitaa</b>.</p>
+    <ul><li>${D.re} kertaa tilannekuva päivitettiin uuden aineiston tai päätöksen myötä</li><li>${parts.filter(p=>p.day<=S.day).length} lähdehavaintoa, jokainen jäljitettävissä lähteeseen</li><li>${ns} HORIZON-signaalia ehdotettu, 0 aktivoitu</li><li>${nd} kokeiltua päätöstä, jokaisen tekee valtuutettu ihminen</li></ul>
+    <h3 style="font-size:13px;margin-top:14px;color:var(--gold-2)">Mihin tämä johtaa</h3>
+    <ul class="road"><li class="now"><i></i><span><b>Vaihe 2 · nyt:</b> tilanne ymmärretään, ristiriidat näkyvät.</span></li><li class="${go?"now":""}"><i></i><span><b>Vaihe 3:</b> polut A–C vertaillaan samoilla rajoilla.</span></li><li><i></i><span><b>Toteutussuunnitelma</b> hyväksytään ja toteutus valtuutetaan.</span></li><li><i></i><span><b>HORIZON aktivoituu:</b> signaalit heräävät ja suunnitelma elää päivittäin, kuten <a href="https://claude.ai/artifact/QMSzVbJYVXcJrWPbAA8R5m" target="_blank" rel="noopener" style="color:var(--gold)">esimerkissä 1</a>.</span></li></ul>
+    <div class="row" style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn pri" data-end="reset">↺ Kokeile eri päätöksillä</button><button class="btn" data-end="close">Tutki karttaa</button></div></div>`;
+  endcard.hidden = false;
+}
+endcard.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-end]"); if (!b){ if (ev.target===endcard) endcard.hidden = true; return; }
+  if (b.dataset.end==="reset") $("#reset").click(); else endcard.hidden = true;
+});
+
+function decide(key, v){
+  const rec = S.D.fired.find(r => r.e.key===key); if (!rec) return;
+  S.dec[key] = v;
+  const before = S.D;
+  S.D = derive(S.day);
+  const now = performance.now();
+  S.D.show.forEach(id => { if (!before.show.has(id)){ byId[id].born = now; ripples.push({id, t0:now+200, c:"#FFFFFF"}); } });
+  const nr = S.D.fired.find(r => r.e.key===key);
+  firePulse(nr.e, {e:nr.e, o:null}, "#F2C14E");
+  if (nr.e.dpath) pulses.push({seq:nr.e.dpath.filter(x=>vis(byId[x])), t0:now+250, hop:430, c:"#F2C14E", last:0});
+  toast(`⟳ Päätös päivitti tilannekuvan · ${esc(mtxt(nr.g0, nr.g1))}`, "", 3400);
+  S.flashEv = nr.e.id;
+  updateAll(true);
+  if (S.D.pending) setTimeout(gotoPending, 900);
+  else if (S.day >= MAXD){ S.wasPlaying = false; setTimeout(showEnd, 2200); }
+}
+
+function setDay(nd, anim){
+  nd = Math.max(0, Math.min(MAXD, Math.round(nd)));
+  let D = derive(nd);
+  if (D.pending && D.pending.d < nd){ nd = D.pending.d; D = derive(nd); }
+  const old = S.day, oldD = S.D;
+  S.day = nd; S.D = D;
+  const now = performance.now();
+  if (oldD){
+    D.show.forEach(id => { if (!oldD.show.has(id)){ byId[id].born = now; } });
+    if (nd > old) parts.forEach(p => { if (p.day > old && p.day <= nd) p.born = now; });
+  }
+  if (anim && oldD && nd > old){
+    const newly = D.fired.filter(r => r.e.d > old && r.e.d <= nd);
+    newly.slice(-3).forEach(r => firePulse(r.e, r));
+    const lr = newly.slice().reverse().find(r => r.e.re && !r.e.key);
+    if (lr) toast(`⟳ ${esc(fmtS(lr.e.d))} tilannekuva päivitettiin · ${esc(mtxt(lr.m0, lr.m1))}`);
+    if (newly.length) S.flashEv = newly[newly.length-1].e.id;
+  }
+  if (D.pending && playing && nd===D.pending.d){
+    setPlay(false); S.wasPlaying = true;
+    toast(`⏸ Johdon käsittely 1.12. Kokeile päätöksiä oikealla.`, "gold", 3200);
+    setTimeout(gotoPending, 600);
+  }
+  updateAll(false);
+}
+function updateAll(force){
+  if (S.sel && !vis(byId[S.sel])) S.sel = null;
+  $("#tdate").textContent = fmtF(S.day);
+  $("#tday").textContent = `${phaseOf(S.day)} · päivä ${S.day+1}/${MAXD+1}`;
+  syncRange(); renderStats(); renderLegend(); renderFeed(force); renderTicks(); renderBanner(); updateSearch(); computeHL();
+  if (S.sel) renderDetail();
+}
+let searchSig = "";
+function updateSearch(){
+  const list = nodes.filter(vis); const sig = list.map(n=>n.id).join();
+  if (sig===searchSig) return; searchSig = sig;
+  $("#nodelist").innerHTML = list.map(n => `<option value="${esc(n.l)}">${esc(TYPES[n.ty].n)}</option>`).join("");
+}
+$("#search").addEventListener("change", ev => {
+  const q = ev.target.value.trim().toLowerCase(); if (!q) return;
+  const n = nodes.find(n => vis(n) && n.l.toLowerCase()===q) || nodes.find(n => vis(n) && (n.l+" "+n.t).toLowerCase().includes(q));
+  if (n){ hint.hidden = true; select(n.id, true); ev.target.value = ""; ev.target.blur(); }
+  else toast("Pistettä ei löytynyt.", "", 1800);
+});
+$("#zin").addEventListener("click", () => d3.select(cv).transition().duration(300).call(zoom.scaleBy, 1.5));
+$("#zout").addEventListener("click", () => d3.select(cv).transition().duration(300).call(zoom.scaleBy, 1/1.5));
+$("#zfit").addEventListener("click", () => fitAll(600));
+document.addEventListener("keydown", ev => {
+  if (ev.key==="Escape"){ if (!endcard.hidden) endcard.hidden = true; else if (S.sel) select(null); else hint.hidden = true; }
+  if (ev.key===" " && ev.target===document.body){ ev.preventDefault(); playing ? setPlay(false) : play(); }
+});
+
+/* ===================== loop ===================== */
+let lastT = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(120, now - lastT); lastT = now;
+  if (playing){
+    dayF += S.speed * dt / 1000;
+    const nd = Math.min(MAXD, Math.floor(dayF));
+    if (nd !== S.day) setDay(nd, true);
+    if (playing && S.day >= MAXD && !S.D.pending){ setPlay(false); setTimeout(showEnd, 900); }
+  }
+  try { draw(now); } catch(err){ console.error(err); }
+}
+let fitted = false;
+new ResizeObserver(() => { const k0 = W; resize(); if (k0 === 800 && !fitted){ fitted = true; fitAll(0); } }).observe(wrap);
+resize();
+setPlay(false);
+S.D = null; setDay(START, false);
+fitAll(0); fitted = true;
+requestAnimationFrame(loop);
+</script>
